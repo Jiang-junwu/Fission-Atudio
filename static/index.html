@@ -1,0 +1,2362 @@
+﻿﻿﻿﻿﻿﻿﻿﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Fission Studio</title>
+<style>
+:root{--bg:#f4f6fb;--surface:#fff;--soft:#f8f9fc;--text:#171927;--muted:#7c8195;--line:#e8eaf1;--purple:#6955f5;--deep:#4d3bd8;--green:#20b886;--shadow:0 18px 42px rgba(37,40,74,.08);font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}button,input,textarea,select{font:inherit}button{cursor:pointer}
+.app{min-height:100vh;display:flex}
+.sidebar{width:242px;background:#17182a;color:#fff;padding:26px 16px 18px;display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:11px;padding:0 10px 30px}
+.mark{width:38px;height:38px;border-radius:13px;background:linear-gradient(135deg,#8a7aff,#ff8c65);display:grid;place-items:center;font-size:18px;box-shadow:0 8px 18px rgba(105,85,245,.32)}
+.brand strong{display:block;font-size:15px}.brand small{display:block;color:#888ca5;font-size:11px;margin-top:3px}
+.label{color:#676b88;font-size:10px;letter-spacing:.16em;padding:0 12px 9px;text-transform:uppercase}
+.nav{display:grid;gap:5px}.nav button{border:0;background:transparent;color:#a8abc0;text-align:left;padding:12px;border-radius:11px;display:flex;gap:11px;align-items:center;font-size:13px;transition:.2s;width:100%}
+.nav button:hover{color:#fff;background:rgba(255,255,255,.06)}
+.nav button.active{background:#302b62;color:#fff;box-shadow:inset 3px 0 #8b7cff}
+.nav-icon{width:20px;text-align:center;font-size:15px}
+.side-bottom{margin-top:auto}.usage{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px;margin:10px 7px 15px}
+.usage-row{display:flex;justify-content:space-between;color:#b9bbce;font-size:11px}.usage-row strong{color:#fff;font-size:12px}
+.usage-bar{height:5px;border-radius:10px;background:#35364a;margin-top:11px;overflow:hidden}.usage-bar i{display:block;height:100%;width:42%;background:linear-gradient(90deg,#7764ff,#fa8b61);border-radius:inherit}
+.profile{border-top:1px solid rgba(255,255,255,.08);padding:15px 8px 0;display:flex;align-items:center;gap:9px}
+.avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#ffd8cb;color:#6c3527;font-size:12px;font-weight:700}
+.profile strong{display:block;font-size:12px}.profile small{display:block;color:#888ca5;font-size:10px}
+.main{flex:1;min-width:0;margin-left:242px;padding:27px 34px 38px}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:25px}
+.eyebrow{color:var(--purple);font-weight:700;font-size:11px;letter-spacing:.13em;text-transform:uppercase}
+h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
+.top-actions{display:flex;align-items:center;gap:10px}
+.icon-btn{width:37px;height:37px;border:1px solid var(--line);background:#fff;color:#777c92;border-radius:11px;font-size:14px}
+.primary{border:0;color:#fff;background:var(--purple);border-radius:11px;padding:11px 16px;font-weight:700;font-size:12px;box-shadow:0 8px 17px rgba(105,85,245,.2);transition:.2s}
+.primary:hover{background:var(--deep);transform:translateY(-1px)}
+.primary:disabled{opacity:.6;cursor:default;transform:none}
+.secondary{border:1px solid var(--line);color:#5f6478;background:#fff;border-radius:10px;padding:10px 13px;font-size:12px;font-weight:600}
+.secondary:hover{border-color:var(--purple);color:var(--purple)}
+.hero{background:linear-gradient(120deg,#262044,#42346d 52%,#df7467 140%);border-radius:19px;min-height:130px;padding:28px 31px;color:#fff;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+.hero h2{margin:8px 0;font-size:24px;letter-spacing:-.055em;max-width:560px}
+.hero p{margin:0;color:#c9c6db;font-size:13px;line-height:1.7;max-width:545px}
+.grid-2{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,.8fr);gap:20px;margin-top:20px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:20px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:20px}
+/* ====== 工作台布局 ====== */
+.ws-input-panel{margin-bottom:20px;padding:24px 30px 20px}
+.ws-workbench-intro{text-align:center;max-width:700px;margin:0 auto 18px}.ws-workbench-intro h3{margin:0;font-size:17px}.ws-workbench-intro p{margin:6px 0 0;color:var(--muted);font-size:11px;line-height:1.6}
+.ws-tabs-center{display:flex;justify-content:center;gap:8px;margin-bottom:20px}
+.ws-tabs-center button{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:9px 18px;font-size:13px;cursor:pointer;transition:.2s}
+.ws-tabs-center button:hover{border-color:var(--purple);color:var(--purple)}
+.ws-tabs-center button.active{border-color:var(--purple);background:#f1efff;color:var(--purple);font-weight:700}
+.ws-upload-center{max-width:760px;margin:0 auto 18px}
+.ws-upload-center .ws-tab-panel{min-height:160px}
+.ws-drop{min-height:160px;border:1.5px dashed #cbc9e9;background:linear-gradient(135deg,#faf9ff,#fffaf7);border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;transition:.2s}
+.ws-drop.drag{border-color:var(--purple);background:#f4f2ff}
+.ws-drop .upload-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:#eeebff;color:var(--purple);font-size:20px;margin-bottom:8px}
+.ws-drop strong{font-size:13px}.ws-drop p{color:var(--muted);font-size:11px;margin:5px 0 12px}
+.ws-drop label{display:inline-block;border:1px solid #dfdcf7;background:#fff;color:var(--purple);font-size:11px;font-weight:700;padding:8px 14px;border-radius:8px;cursor:pointer}
+.ws-drop input{display:none}
+.ws-file-list{margin-top:10px;display:grid;gap:6px}
+.ws-file-item{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:12px}
+.ws-file-item .ws-file-thumb{width:32px;height:32px;border-radius:6px;background:linear-gradient(135deg,#3d2f65,#e68e70);display:grid;place-items:center;color:#fff;font-size:14px;flex-shrink:0}
+.ws-file-item strong{font-size:12px;display:block}.ws-file-item small{color:var(--muted);font-size:10px}
+.ws-file-item .ws-file-remove{margin-left:auto;border:0;background:transparent;color:var(--muted);font-size:16px;cursor:pointer}
+.ws-url-input{display:flex;gap:8px}
+.ws-url-wrap{display:flex;gap:8px;margin:0 auto;max-width:500px}
+.ws-url-wrap input{flex:1;border:1px solid var(--line);border-radius:9px;padding:11px 12px;outline:none;font-size:13px}
+.ws-url-wrap input:focus{border-color:var(--purple)}
+.ws-url-input input{flex:1;border:1px solid var(--line);border-radius:9px;padding:11px 12px;outline:none;font-size:13px}
+.ws-url-input input:focus{border-color:var(--purple)}
+.ws-source-status{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:11px;color:var(--muted)}
+.ws-source-status.ready{border-color:#b8e1c8;background:#f1fbf5;color:#287547}.ws-source-status i{width:28px;height:28px;display:grid;place-items:center;border-radius:8px;background:#fff;font-style:normal;flex-shrink:0}.ws-source-status strong{display:block;color:var(--ink);font-size:11px}.ws-source-status small{display:block;margin-top:2px;color:inherit}
+.ws-product-picker{display:flex;align-items:center;justify-content:space-between;gap:14px;max-width:760px;margin:0 auto 18px;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#fbfbfe}.ws-product-picker strong{display:block;font-size:11px}.ws-product-picker small{display:block;color:var(--muted);font-size:10px;margin-top:3px}.ws-product-picker label{white-space:nowrap;cursor:pointer}.ws-product-picker input{display:none}
+.ws-qianchuan-wrap{border:1px solid var(--line);border-radius:13px;background:#fbfbfe;padding:14px;min-height:160px}.ws-qc-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ws-qc-head strong{font-size:12px}.ws-qc-head small{display:block;color:var(--muted);font-size:10px;margin-top:3px}.ws-qc-config{display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;margin-top:12px}.ws-qc-config input{min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:11px;outline:none}.ws-qc-config input:focus{border-color:var(--purple)}
+.ws-qc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px}.ws-qc-card{display:flex;gap:9px;min-width:0;border:1px solid var(--line);border-radius:10px;background:#fff;padding:8px;text-align:left;cursor:pointer;transition:.2s}.ws-qc-card:hover{border-color:var(--purple);box-shadow:0 4px 12px rgba(105,85,245,.1)}.ws-qc-card.selected{border-color:var(--purple);background:#f5f2ff}.ws-qc-cover{width:54px;aspect-ratio:9/16;border-radius:7px;background:#ebe9f8 center/cover no-repeat;display:grid;place-items:center;color:var(--purple);flex-shrink:0}.ws-qc-info{min-width:0}.ws-qc-info strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:10px;line-height:1.45}.ws-qc-info small{display:block;color:var(--muted);font-size:9px;margin-top:4px}.ws-qc-empty{text-align:center;color:var(--muted);font-size:11px;padding:34px 10px}
+.ws-options-row{display:flex;align-items:flex-end;gap:16px;max-width:760px;margin:0 auto}
+.ws-options-row .form-group{flex:1;min-width:0}
+.ws-options-row .form-group select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 12px;outline:none;font-size:12px}
+.ws-options-row .form-group select:focus{border-color:var(--purple)}
+.ws-options-row .primary{flex-shrink:0;padding:11px 22px}
+.fission-result{max-width:900px;margin:16px auto 0;border:1px solid #e3e0f6;border-radius:14px;background:#faf9ff;padding:16px}
+.fission-result-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}
+.fission-result-head strong{font-size:14px}.fission-result-head small{display:block;color:var(--muted);margin-top:4px}
+.fission-badge{white-space:nowrap;border-radius:20px;background:#ede9ff;color:var(--purple);font-size:10px;font-weight:700;padding:5px 9px}
+.fission-warning{border:1px solid #f3d9a6;background:#fff8ea;color:#8b5a00;border-radius:9px;padding:9px 11px;font-size:11px;margin-bottom:10px}
+.fission-plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.fission-plan-card{border:1px solid var(--line);border-radius:10px;background:#fff;padding:11px}
+.fission-plan-card strong{font-size:12px}.fission-plan-card p{color:var(--muted);font-size:10px;line-height:1.55;margin:5px 0 0}
+.fission-operation{display:inline-block;margin:6px 5px 0 0;border-radius:20px;background:#f2f0ff;color:var(--purple);font-size:9px;padding:3px 7px}
+.fission-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.fission-actions small{color:var(--muted);font-size:10px;line-height:1.5}.fission-actions .primary{white-space:nowrap}
+.fission-video-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.fission-video-card{border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px}
+.fission-video-card video{display:block;width:100%;max-height:260px;border-radius:8px;background:#111}.fission-video-card strong{display:block;font-size:11px;margin-top:7px}
+.fission-video-card small{display:block;color:var(--muted);font-size:10px;line-height:1.55;margin-top:4px}.fission-video-card a{display:inline-block;color:var(--purple);font-size:10px;margin-top:7px}
+.fission-result-state{border-radius:8px;padding:8px 10px;margin-bottom:9px;font-size:11px;font-weight:700}.fission-result-state.success{color:#146c43;background:#e9f8f0;border:1px solid #b8e2ca}.fission-result-state.degraded{color:#8a5a00;background:#fff7df;border:1px solid #efd69a}.fission-result-state.fallback{color:#a12622;background:#fff0ef;border:1px solid #efb4b0}.fission-warning-list{margin-top:8px;border:1px solid #f0d69b;border-radius:7px;background:#fffaf0;padding:6px 8px}.fission-warning-list summary{cursor:pointer;color:#8a5a00;font-size:10px;font-weight:700}.fission-warning-list small{color:#9a6700!important}
+.fission-progress{border:1px solid #dcd7ff;background:#fff;border-radius:10px;margin-top:12px;padding:12px}
+.fission-progress-head{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px}.fission-progress-head strong{font-size:11px}
+.fission-progress-bar{height:7px;border-radius:10px;background:#eeeafd;overflow:hidden;margin:9px 0}.fission-progress-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7b61ff,#5dd1c8);transition:width .35s}
+.fission-progress-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-size:10px}.fission-progress-meta button{border:1px solid #efb8b8;background:#fff;color:#a94442;border-radius:7px;padding:5px 9px;cursor:pointer}
+.fission-quality{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:8px}.fission-quality span{border-radius:7px;background:#f6f5fb;color:var(--muted);font-size:9px;padding:5px 6px;text-align:center}.fission-quality b{display:block;color:var(--ink);font-size:11px;margin-bottom:2px}
+.quality-score{display:inline-block!important;margin-left:6px!important;border-radius:20px;background:#e8f5ed;color:var(--green);font-size:9px!important;padding:3px 7px}
+.ws-strategy-desc{max-width:760px;margin:8px auto 0;color:var(--muted);font-size:10px;line-height:1.5}
+.ws-results-panel{margin-top:20px}.ws-results-panel>.head{border-bottom:1px solid var(--line)}.ws-result-empty{text-align:center;padding:50px 20px;color:var(--muted)}.ws-result-empty i{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 10px;border-radius:14px;background:#eeebff;color:var(--purple);font-style:normal;font-size:20px}.ws-result-empty strong{display:block;color:var(--ink);font-size:13px}.ws-result-empty small{display:block;margin-top:5px;font-size:10px}
+@media(max-width:1200px){.ws-options-row{flex-wrap:wrap}}
+@media(max-width:900px){.ws-options-row{flex-direction:column;align-items:stretch}.ws-options-row .primary{width:100%}.fission-plan-grid,.fission-video-grid{grid-template-columns:1fr}.ws-qc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-qc-config{grid-template-columns:1fr}.ws-product-picker{align-items:flex-start;flex-direction:column}}
+@media(max-width:600px){.ws-qc-grid{grid-template-columns:1fr}.ws-tabs-center{flex-wrap:wrap}}
+.aux-filter{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:8px 11px;font-size:11px;cursor:pointer}
+.aux-filter.active{border-color:#9b90ff;background:#f1efff;color:var(--purple);font-weight:700}
+/* ====== 文件管理器风格素材库 ====== */
+.fe-layout{display:flex;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:420px;height:calc(100vh - 200px)}
+.fe-sidebar{width:300px;min-width:260px;flex-shrink:0;background:var(--soft);border-right:1px solid var(--line);overflow-y:auto;flex-basis:300px}
+.fe-sidebar-head{padding:10px 12px;font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--soft)}
+.fe-folder{padding:9px 12px 9px 30px;font-size:14px;cursor:pointer;border-left:3px solid transparent;transition:.15s;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fe-folder:hover{background:rgba(123,100,255,.08)}
+.fe-folder.active{background:#f1efff;border-left-color:var(--purple);color:var(--purple);font-weight:700}
+.fe-folder .fe-folder-icon{position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:15px}
+.fe-folder .fe-folder-count{font-size:12px;color:var(--muted);font-weight:400;margin-left:4px}
+.fe-subfolder{padding-left:40px}
+.fe-content{flex:1;overflow-y:auto;background:#fff}
+.fe-toolbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--soft);flex-wrap:wrap}
+.fe-breadcrumb{display:flex;align-items:center;gap:4px;font-size:12px;flex:1;min-width:0}
+.fe-breadcrumb span{cursor:pointer;color:var(--muted);transition:.15s;white-space:nowrap}
+.fe-breadcrumb span:hover{color:var(--purple)}
+.fe-breadcrumb span.current{color:var(--text);font-weight:700}
+.fe-breadcrumb .fe-sep{color:var(--muted);font-size:10px;margin:0 2px}
+.fe-search{width:160px;border:1px solid var(--line);border-radius:7px;padding:5px 9px;font-size:11px;background:#fff;flex-shrink:0}
+.fe-view-toggle{display:flex;gap:2px;flex-shrink:0}
+.fe-view-toggle button{width:30px;height:28px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;transition:.15s}
+.fe-view-toggle button.active{border-color:var(--purple);background:#f1efff;color:var(--purple)}
+.fe-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;padding:12px}
+.fe-list{display:flex;flex-direction:column;gap:2px;padding:6px 12px}
+.fe-file{border:1px solid var(--line);border-radius:8px;padding:8px;cursor:pointer;transition:.15s;overflow:hidden}
+.fe-file:hover{border-color:var(--purple);background:#f8f6ff;box-shadow:0 2px 8px rgba(123,100,255,.12)}
+.fe-file .fe-thumb{width:100%;height:90px;border-radius:6px;overflow:hidden;background:var(--soft);display:flex;align-items:center;justify-content:center}
+.fe-file .fe-thumb video,.fe-file .fe-thumb img{width:100%;height:100%;object-fit:cover}
+.fe-file .fe-name{font-size:11px;font-weight:600;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fe-file .fe-meta{font-size:9px;color:var(--muted);margin-top:2px}
+.fe-list .fe-file{display:flex;align-items:center;gap:10px;padding:6px 10px}
+.fe-list .fe-file .fe-thumb{width:48px;height:36px;flex-shrink:0}
+.fe-list .fe-file .fe-info{flex:1;min-width:0}
+.fe-list .fe-file .fe-name{margin-top:0}
+.fe-empty{text-align:center;color:var(--muted);padding:60px 0;font-size:13px}
+.fe-del-btn{position:absolute;top:4px;right:4px;width:22px;height:22px;border:none;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:11px;cursor:pointer;opacity:0;transition:.15s;display:flex;align-items:center;justify-content:center;z-index:2}
+.fe-file:hover .fe-del-btn{opacity:1}
+.fe-del-btn:hover{background:#ff4444}
+.fe-del-list{position:relative;top:auto;right:auto;opacity:.4;flex-shrink:0;width:26px;height:26px}
+.fe-file:hover .fe-del-list{opacity:1}
+.task-item{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer;transition:.2s}
+.task-item:hover{border-color:var(--purple);background:#f8f6ff}
+.task-item strong{display:block;font-size:12px}.task-item small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+.task-item .task-bar{height:4px;border-radius:10px;background:var(--soft);margin-top:8px;overflow:hidden}.task-item .task-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7764ff,#fa8b61)}
+.asset-item{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.asset-thumb-sm{width:48px;height:48px;border-radius:8px;background:linear-gradient(135deg,#3d2f65,#e68e70);display:grid;place-items:center;color:#fff;font-size:18px;flex-shrink:0}
+.asset-item strong{display:block;font-size:12px}.asset-item small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.quick-btn{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;transition:.2s;font-size:13px}
+.quick-btn:hover{border-color:var(--purple);background:#f8f6ff;color:var(--purple)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 9px 24px rgba(31,34,61,.03)}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:19px 20px 15px}
+.head h3{margin:0;font-size:15px;letter-spacing:-.02em}.head p{margin:5px 0 0;color:var(--muted);font-size:11px}
+.head>span{color:var(--muted);font-size:11px;white-space:nowrap}
+.body{padding:0 20px 20px}
+.tabs{display:flex;gap:7px;padding:0 20px 13px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;color:var(--muted);background:transparent;padding:7px 9px;font-size:11px;border-radius:7px}
+.tabs button.active{color:var(--purple);background:#f0eeff;font-weight:700}
+.drop{min-height:140px;border:1px dashed #cbc9e9;background:linear-gradient(135deg,#faf9ff,#fffaf7);border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;transition:.2s}
+.drop.drag{border-color:var(--purple);background:#f4f2ff}
+.upload-icon{width:45px;height:45px;border-radius:14px;display:grid;place-items:center;background:#eeebff;color:var(--purple);font-size:20px;margin-bottom:10px}
+.drop strong{font-size:13px}.drop p{color:var(--muted);font-size:11px;margin:6px 0 13px}
+.drop label{display:inline-block;border:1px solid #dfdcf7;background:#fff;color:var(--purple);font-size:11px;font-weight:700;padding:9px 13px;border-radius:8px;cursor:pointer}
+.drop input{display:none}
+.url-row{display:flex;gap:8px;margin-top:12px}
+.url-row input{flex:1;border:1px solid var(--line);border-radius:9px;padding:10px 11px;outline:none;font-size:12px}
+.url-row input:focus{border-color:var(--purple)}
+.form-group{margin-bottom:14px}
+.form-group label{display:block;font-size:11px;color:var(--muted);margin-bottom:5px;font-weight:600}
+.form-group input,.form-group textarea,.form-group select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;outline:none;font-size:12px}
+.form-group input:focus,.form-group textarea:focus,.form-group select:focus{border-color:var(--purple)}
+.form-row{display:flex;gap:10px}.form-row .form-group{flex:1}
+.checks{display:grid;gap:10px}.checks label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);cursor:pointer}
+.checks input[type=checkbox]{width:16px;height:16px;accent-color:var(--purple)}
+.strategy-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0 20px 18px}
+.strategy-card{border:1px solid var(--line);border-radius:11px;padding:13px;cursor:pointer;transition:.2s;background:var(--soft)}
+.strategy-card:hover{border-color:var(--purple);background:#f8f6ff}
+.strategy-card.selected{border-color:var(--purple);background:#f4f2ff;box-shadow:0 4px 14px rgba(105,85,245,.1)}
+.strategy-card .s-icon{font-size:18px;display:block;margin-bottom:7px}
+.strategy-card strong{display:block;font-size:12px}.strategy-card small{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+.beats{padding:0 20px 16px}.beats-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.beats-title strong{font-size:12px}.beats-title span{color:var(--green);font-size:11px;font-weight:700}
+.beat{display:grid;grid-template-columns:100px 1fr 50px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft)}
+.beat-time{color:var(--muted);font-size:10px}.beat .bar{height:6px;border-radius:10px;background:var(--soft);overflow:hidden}
+.beat .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7764ff,#fa8b61)}
+.beat b{font-size:11px;text-align:right}
+.storyboard-table{width:100%;border-collapse:collapse;font-size:11px}
+.storyboard-table th{text-align:left;padding:8px 10px;border-bottom:2px solid var(--line);color:var(--muted);font-weight:600;font-size:10px}
+.storyboard-table td{padding:9px 10px;border-bottom:1px solid var(--soft)}
+.storyboard-table tr:hover{background:var(--soft)}
+.tag{display:inline-block;padding:2px 7px;border-radius:20px;font-size:9px;font-weight:700}
+.tag.hook{color:#fa8b61;background:#fff5f0}.tag.normal{color:var(--muted);background:var(--soft)}
+.prompt-box{background:#1e1e2e;color:#cdd6f4;border-radius:10px;padding:14px;font-size:11px;line-height:1.7;overflow-x:auto;white-space:pre-wrap;font-family:ui-monospace,monospace;margin-top:10px}
+.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%) translateY(60px);background:#17182a;color:#fff;padding:12px 22px;border-radius:12px;font-size:13px;box-shadow:0 14px 30px rgba(0,0,0,.2);opacity:0;transition:.3s;z-index:9999}
+.toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+.chat-box{height:400px;overflow-y:auto;padding:10px 0}
+.chat-msg{padding:10px 14px;margin:6px 0;border-radius:12px;max-width:80%;font-size:13px;line-height:1.6}
+.chat-msg.user{background:var(--purple);color:#fff;margin-left:auto}
+.chat-msg.bot{background:var(--soft);color:var(--text)}
+.chat-input{display:flex;gap:8px;margin-top:12px}
+.chat-input input{flex:1;border:1px solid var(--line);border-radius:10px;padding:11px;outline:none;font-size:13px}
+.chat-input input:focus{border-color:var(--purple)}
+.examples{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.example-btn{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:6px 10px;font-size:11px}
+.example-btn:hover{border-color:var(--purple);color:var(--purple)}
+.page{display:none}.page.active{display:block}
+.workflow-steps{display:grid;gap:8px;padding:0 20px 18px}
+.wf-step{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:12px}
+.wf-step.done{border-color:var(--green);background:#f0fdf6}.wf-step .wf-dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;background:var(--soft);color:var(--muted)}
+.wf-step.done .wf-dot{background:var(--green);color:#fff}
+.result-box{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:12px;margin-top:10px;white-space:pre-wrap}
+.decode-fission-entry{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:16px;padding:14px;border:1px solid #dcd7ff;border-radius:12px;background:linear-gradient(135deg,#f6f3ff,#fff)}
+.decode-fission-entry strong{display:block;font-size:13px}.decode-fission-entry small{display:block;color:var(--muted);font-size:10px;margin-top:4px;line-height:1.5}.decode-fission-entry .primary{white-space:nowrap}
+@media(max-width:900px){.decode-fission-entry{align-items:flex-start;flex-direction:column}.decode-fission-entry .primary{width:100%}}
+.ws-material-area{margin-top:14px;padding:14px;border:1px solid #dcd7ff;border-radius:12px;background:#f8f6ff}
+.ws-material-head{margin-bottom:10px}.ws-material-head strong{font-size:12px}.ws-material-head small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.ws-material-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.ws-material-refs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ws-material-ref{border:1px solid var(--line);border-radius:9px;padding:10px;background:#fff}
+.ws-material-ref strong{font-size:11px}.ws-material-ref small{display:block;color:var(--muted);font-size:9px;margin-top:3px;margin-bottom:7px}
+.ws-material-provider{margin-top:10px;border-radius:8px;padding:8px 11px;font-size:11px;font-weight:600}
+.ws-material-provider.warning{color:#a12622;background:#fff0ef;border:1px solid #efb4b0}
+.ws-material-provider.ok{color:#146c43;background:#e9f8f0;border:1px solid #b8e2ca}
+.fission-shot-detail{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.fission-shot-detail-row{display:flex;gap:6px;flex-wrap:wrap;font-size:9px;margin-top:3px}
+.fission-shot-badge{border-radius:10px;padding:2px 6px;font-size:9px;font-weight:600}
+.fission-shot-badge.replace{background:#ede9ff;color:var(--purple)}
+.fission-shot-badge.confirm{background:#fff7df;color:#8a5a00}
+.fission-shot-badge.keep{background:#f0f0f0;color:var(--muted)}
+.fission-shot-badge.multimodal{background:#e0f5ff;color:#0066a0}
+.fission-shot-state-map{font-size:9px;color:var(--muted);background:#f6f5fb;border-radius:6px;padding:3px 6px}
+.fission-confirm-area{border:1px solid #e0c040;border-radius:10px;padding:12px;margin:10px 0;background:#fffdf5}
+.fission-confirm-head{margin-bottom:8px}.fission-confirm-head strong{font-size:12px}.fission-confirm-head small{display:block;color:#8a5a00;font-size:10px;margin-top:3px}
+.fission-confirm-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;border-top:1px solid #e8d880;padding:8px 0}
+.fission-confirm-info strong{font-size:11px}.fission-confirm-info small{display:block;color:var(--muted);font-size:9px;margin-top:2px}
+.fission-confirm-fields{display:flex;gap:6px;align-items:center}.fission-confirm-fields input,.fission-confirm-fields select{font-size:10px;padding:4px 6px;border:1px solid var(--line);border-radius:5px}
+.fission-confirm-actions{display:flex;gap:8px;font-size:10px;white-space:nowrap}
+.fission-confirm-submit{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+@media(max-width:900px){.ws-material-fields,.ws-material-refs{grid-template-columns:1fr}.fission-confirm-row{grid-template-columns:1fr}}
+/* ====== 千川数据台 ====== */
+.lib-layout{display:grid;grid-template-columns:170px minmax(280px,360px) minmax(0,1fr);gap:18px;min-height:calc(100vh - 140px)}
+.lib-feed{display:flex;flex-direction:column;gap:12px}
+.lib-feed-toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.lib-feed-toolbar button{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:6px 10px;font-size:11px}
+.lib-feed-toolbar button.active{border-color:#9b90ff;background:#f1efff;color:var(--purple);font-weight:700}
+.lib-waterfall{columns:2;column-gap:10px;overflow-y:auto;max-height:calc(100vh - 220px);padding-right:4px}
+.lib-waterfall::-webkit-scrollbar{width:4px}.lib-waterfall::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+.lib-card{break-inside:avoid;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:.2s;background:var(--surface)}
+.lib-card:hover{border-color:var(--purple);box-shadow:0 6px 18px rgba(105,85,245,.1)}
+.lib-card.selected{border-color:var(--purple);border-width:2px;box-shadow:0 6px 18px rgba(105,85,245,.15)}
+.lib-thumb{aspect-ratio:9/16;background:linear-gradient(135deg,#252148,#7950a2 48%,#f09470);position:relative;display:flex;align-items:flex-end;padding:8px}
+.lib-thumb span{color:rgba(255,255,255,.8);font-size:9px;background:rgba(0,0,0,.3);padding:3px 6px;border-radius:5px}
+.lib-thumb::after{content:"▶";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:rgba(255,255,255,.5);font-size:24px}
+.lib-card-info{padding:8px 10px}
+.lib-card-info strong{display:block;font-size:11px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.lib-card-info small{display:block;color:var(--muted);font-size:9px;margin-top:4px}
+.lib-card-metric{display:flex;gap:6px;margin-top:5px}
+.lib-card-metric b{font-size:9px;color:var(--purple);font-weight:700}
+.lib-card-metric span{font-size:9px;color:var(--muted)}
+.lib-studio{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 9px 24px rgba(31,34,61,.03);padding:20px;display:flex;flex-direction:column;gap:16px;overflow-y:auto;max-height:calc(100vh - 140px)}
+.lib-studio-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.lib-studio-kicker{display:block;color:#a79aff;font-size:9px;font-weight:700;letter-spacing:.14em}
+.lib-studio-head h3{margin:4px 0 0;font-size:16px}
+.lib-studio-head p{margin:5px 0 0;color:var(--muted);font-size:11px}
+.lib-studio-status{border-radius:20px;padding:5px 10px;background:var(--soft);color:var(--muted);font-size:10px;white-space:nowrap}
+.lib-studio-status.active{background:#e8f5ed;color:var(--green)}
+.lib-studio-preview{aspect-ratio:16/8;background:linear-gradient(135deg,#3d2f65,#e68e70);border-radius:10px;display:grid;place-items:center;color:#fff;font-size:30px;position:relative}
+.lib-studio-preview small{position:absolute;left:10px;bottom:9px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.3);font-size:10px}
+.lib-studio-info strong{display:block;font-size:14px;margin-bottom:4px}
+.lib-studio-info small{display:block;color:var(--muted);font-size:11px}
+.lib-metrics{display:flex;gap:14px;margin-top:10px}
+.lib-metrics span{font-size:10px;color:var(--muted)}
+.lib-metrics b{display:block;font-size:16px;color:var(--text);font-weight:700}
+.lib-strategy-area{display:flex;flex-direction:column;gap:10px}
+.lib-strategy-area label{font-size:11px;color:var(--muted);font-weight:600}
+.lib-strategy-area select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;outline:none;font-size:12px}
+.lib-strategy-area select:focus{border-color:var(--purple)}
+.lib-strategy-desc{font-size:11px;color:var(--muted);padding:8px 12px;background:var(--soft);border-radius:8px;line-height:1.5}
+.lib-gen-params{margin-top:6px}
+.lib-result-area{border-top:1px solid var(--line);padding-top:14px}
+.lib-result-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.lib-result-head span{font-size:11px;color:var(--purple);font-weight:700}
+.lib-result-item{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px;display:flex;align-items:center;gap:12px}
+.lib-result-thumb{width:60px;height:40px;border-radius:8px;background:linear-gradient(135deg,#3d2f65,#e68e70);display:grid;place-items:center;color:#fff;font-size:16px}
+.lib-result-item strong{display:block;font-size:12px}.lib-result-item small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.lib-result-item .tag{margin-left:auto}
+/* ====== 千川数据台 ====== */
+.lib-layout{grid-template-columns:220px minmax(0,1.15fr) minmax(340px,.9fr);gap:12px;align-items:start}
+.qc-account{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.qc-account-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.qc-account-head strong{font-size:12px}.qc-connection{font-size:9px;padding:4px 7px;border-radius:20px;background:#fff4e4;color:#966000}.qc-connection.ready{background:#e8f5ed;color:var(--green)}
+.qc-account-id{color:var(--muted);font-size:10px;line-height:1.5}.qc-config{display:grid;gap:7px}.qc-config input{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:10px;outline:none}.qc-config input:focus{border-color:var(--purple)}.qc-config .primary{width:100%;padding:9px 10px}
+.qc-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.qc-stat{border:1px solid var(--line);border-radius:10px;background:#fbfbfe;padding:10px}.qc-stat small{display:block;color:var(--muted);font-size:9px}.qc-stat b{display:block;font-size:17px;margin-top:4px}.qc-note{font-size:9px;line-height:1.6;color:var(--muted);padding:9px;border-radius:8px;background:var(--soft)}
+.lib-feed{min-width:0}.lib-feed-toolbar{padding:0 0 10px}.lib-feed-toolbar select,.lib-feed-toolbar input{border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 9px;font-size:10px;outline:none}.lib-feed-toolbar input{min-width:150px;flex:1}.lib-feed-toolbar select:focus,.lib-feed-toolbar input:focus{border-color:var(--purple)}
+.lib-waterfall{columns:2;max-height:calc(100vh - 210px)}.lib-card{position:relative}.lib-thumb{background:#eae8f4 center/cover no-repeat}.lib-card-rank{position:absolute;top:7px;left:7px;z-index:2;border-radius:20px;background:rgba(20,18,36,.78);color:#fff;font-size:8px;padding:3px 7px}.lib-card-score{position:absolute;top:7px;right:7px;z-index:2;border-radius:20px;background:rgba(105,85,245,.92);color:#fff;font-size:8px;font-weight:700;padding:3px 7px}.lib-card-metric{justify-content:space-between}.lib-card-metric span{white-space:nowrap}.lib-feed-empty{border:1px dashed var(--line);border-radius:14px;padding:54px 20px;text-align:center;color:var(--muted);font-size:11px;break-inside:avoid;column-span:all}.lib-feed-empty strong{display:block;color:var(--ink);font-size:13px;margin-bottom:5px}
+.lib-studio{position:sticky;top:20px}.lib-studio-preview{aspect-ratio:16/9;background:#302b4d center/cover no-repeat}.lib-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.lib-metrics span{border:1px solid var(--line);border-radius:8px;padding:7px;text-align:center}.lib-metrics b{font-size:13px}.lib-result-area .fission-result{max-width:none;margin:0;padding:12px}.lib-result-area .fission-plan-grid,.lib-result-area .fission-video-grid{grid-template-columns:1fr}
+@media(max-width:1450px){.lib-layout{grid-template-columns:180px minmax(0,1.15fr) minmax(280px,.9fr)}}
+@media(max-width:1180px){.lib-layout{grid-template-columns:200px 1fr}.lib-studio{grid-column:1/-1;position:static;max-height:none}.lib-waterfall{columns:3;max-height:none}}
+@media(max-width:820px){.lib-layout{grid-template-columns:1fr}.lib-waterfall{columns:2}.qc-account{position:static}.lib-studio{grid-column:auto}}
+@media(max-width:1100px){.sidebar{width:210px}.main{margin-left:210px;padding:22px 20px 30px}.strategy-grid{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:1fr}}
+
+/* ====== 工作流卡片网格 ====== */
+.wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,320px));gap:16px;justify-content:start;align-items:start;width:100%;padding:0 0 20px}
+@media(max-width:768px){.wf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.wf-grid{grid-template-columns:1fr}}
+.wf-card{background:#fff;border:1px solid var(--line);border-radius:11px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s;display:flex;flex-direction:column}
+.wf-card:hover{border-color:#c5c0e0;transform:translateY(-1px)}
+.wf-header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:12px 14px;min-height:52px;box-sizing:border-box;background:#fff;border-bottom:1px solid #f0f0f4}
+.wf-title{font-size:16px;font-weight:600;color:#111827;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:1;min-width:0}
+.wf-preview{width:100%;aspect-ratio:4/3;background:var(--soft);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+.wf-preview img{width:100%;height:100%;object-fit:cover}
+.wf-preview video{width:100%;height:100%;object-fit:cover}
+.wf-preview-flow{display:flex;align-items:center;gap:6px;padding:12px;justify-content:center;width:100%;height:100%;flex-wrap:wrap}
+.wf-flow-block{min-width:36px;height:36px;border-radius:6px;background:#e8e6f4;border:1px solid #d0cce0;display:flex;align-items:center;justify-content:center;font-size:10px;color:#6b6890;flex-shrink:0}
+.wf-flow-line{width:14px;height:2px;background:#c5c0e0;flex-shrink:0}
+.wf-play-icon{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;pointer-events:none}
+.wf-status-badge{position:absolute;top:8px;left:8px;padding:2px 8px;border-radius:6px;font-size:10px;font-weight:600;background:rgba(255,255,255,.92);color:#5b5f86;border:1px solid var(--line);z-index:1}
+.wf-status-badge.published{color:#2a7a4a;border-color:#b0d8be}
+.wf-status-badge.draft{color:#8a7030;border-color:#e0d4a0}
+.wf-status-badge.disabled{color:#888;border-color:#ccc}
+.wf-status-badge.archived{color:#7a5a3a;border-color:#d4c4a8;background:rgba(245,238,228,.92)}
+.wf-body{padding:10px 14px 8px;flex:1;display:flex;flex-direction:column;gap:6px}
+.wf-desc{font-size:12px;color:#787ca0;line-height:1.5;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.wf-io{display:flex;flex-direction:column;gap:3px;font-size:12px}
+.wf-io-row{display:flex;gap:4px;align-items:baseline}
+.wf-io-label{font-weight:600;color:#6b6890;white-space:nowrap;flex-shrink:0}
+.wf-io-val{color:#5b5f86;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-meta{display:flex;flex-wrap:wrap;gap:6px;font-size:11px;color:#9094b0;padding-top:6px;border-top:1px solid #f0f0f4;margin-top:auto}
+.wf-meta-item{display:inline-flex;align-items:center;gap:2px}
+.wf-foot{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #f0f0f4}
+.wf-btn-detail{flex:1;font-size:12px;padding:7px 0;border:1px solid var(--line);background:#fff;color:#5b5f86;border-radius:7px;cursor:pointer;transition:border-color .12s;text-align:center}
+.wf-btn-detail:hover{border-color:#b0acd0;color:#2a2a3a}
+.wf-btn-start{flex:1;font-size:12px;padding:7px 0;border:none;background:var(--purple);color:#fff;border-radius:7px;cursor:pointer;transition:opacity .12s;text-align:center}
+.wf-btn-start:hover{opacity:.88}
+.wf-more-btn{font-size:16px;line-height:1;padding:4px 8px;border:1px solid var(--line);background:#fff;color:#787ca0;border-radius:6px;cursor:pointer;flex-shrink:0}
+.wf-more-btn:hover{border-color:#b0acd0}
+.wf-more-menu{position:absolute;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.08);padding:4px;min-width:130px;z-index:100;right:0;top:32px}
+.wf-more-menu button{display:block;width:100%;text-align:left;padding:6px 10px;border:none;background:transparent;color:#5b5f86;font-size:12px;cursor:pointer;border-radius:5px}
+.wf-more-menu button:hover{background:#f5f4f8}
+.pm-filter-btn{font-size:12px;padding:6px 16px;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:7px;cursor:pointer;transition:all .12s}
+.pm-filter-btn:hover{border-color:#b0acd0;color:var(--text)}
+.pm-filter-btn.active{background:var(--purple);color:#fff;border-color:var(--purple)}
+.wf-skeleton{background:#fff;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.wf-skeleton .wf-header{min-height:52px}
+.wf-skeleton .wf-preview{background:#f0f0f4}
+.wf-skeleton .wf-body div{background:#f0f0f4;border-radius:4px;margin-bottom:8px}
+
+@media(max-width:820px){.sidebar{width:68px;padding-left:8px;padding-right:8px}.brand>div,.label,.nav button span:not(.nav-icon),.usage,.profile div{display:none}.nav button{justify-content:center}.main{margin-left:68px}.grid-2,.grid-3{grid-template-columns:1fr}}
+</style>
+<link rel="stylesheet" href="/static/canvas/canvas.css?v=17"/>
+<style>
+/* fission studio 无限画布已直接替换裂变工作台：隐藏旧工作台面板（保留 DOM 与兼容 JS，不删除） */
+.page[data-page="overview"]>#canvasRoot{display:block}
+.page[data-page="overview"]>.panel{display:none !important}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ====== 侧边栏 ====== -->
+  <aside class="sidebar">
+    <div class="brand"><div class="mark">🎬</div><div><strong>Fission Studio</strong><small>AI Video Fission</small></div></div>
+    <div class="label">导航</div>
+    <nav class="nav" id="nav">
+      <button class="active" data-page="overview"><span class="nav-icon">◈</span><span>裂变画布</span></button>
+      <button data-page="projects"><span class="nav-icon">◫</span><span>项目管理</span></button>
+      <button data-page="assets"><span class="nav-icon">▦</span><span>素材库</span></button>
+      <button data-page="library"><span class="nav-icon">▣</span><span>千川数据台</span></button>
+      <div class="label" style="margin-top:18px">工具</div>
+      <button data-page="advanced"><span class="nav-icon">🧑‍💼</span><span>AI 数字人</span></button>
+      <button data-page="assistant"><span class="nav-icon">💬</span><span>AI 助理</span></button>
+      <button data-page="settings"><span class="nav-icon">🔑</span><span>设置</span></button>
+    </nav>
+    <div class="side-bottom">
+      <div class="usage"><div class="usage-row"><span>本地运行模式</span><strong>开发环境</strong></div><div class="usage-bar"><i style="width:100%"></i></div><div class="usage-row" style="margin-top:8px"><span>裂变引擎</span><span>接口已连接</span></div></div>
+      <div class="profile" id="authProfile">
+        <div class="avatar" id="authAvatar">未登录</div>
+        <div><strong id="authName">未登录</strong><small id="authCredits">点击登录 PicoSpark</small></div>
+        <button id="authLogoutBtn" class="cv-mini-btn" style="display:none;margin-left:auto;font-size:11px;padding:4px 8px" title="退出登录">退出</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ====== 主区域 ====== -->
+  <main class="main">
+    <header class="topbar">
+      <div><div class="eyebrow" id="eyebrow">AI VIDEO FISSION</div><h1 id="pageTitle">Fission Studio</h1></div>
+      <div class="top-actions"><button class="primary" id="newTask">＋ 新建任务</button></div>
+    </header>
+
+    <!-- ====== 页面：裂变工作台（已替换为 fission studio 无限画布） ====== -->
+    <div class="page active" data-page="overview">
+      <!-- fission studio 无限画布：原生 JS 画布岛，挂载点。旧裂变工作台 DOM 保留并隐藏（兼容现有 JS/后端），不删除。 -->
+      <div id="canvasRoot" class="cv-root"></div>
+      <!-- 以下为原裂变工作台面板（已隐藏，保留以兼容现有 JS 与后端契约，不破坏） -->
+      <section class="panel ws-input-panel" data-cv-legacy>
+        <div class="ws-workbench-intro">
+          <h3>先选参考视频，再统一拆解裂变</h3>
+          <p>本地上传、复制链接和千川素材库共用同一套六种裂变形式；生成的计划、进度和成片都留在下方。</p>
+        </div>
+        <div class="ws-tabs-center" role="tablist" aria-label="参考视频来源">
+          <button type="button" class="active" data-wstab="video" role="tab" aria-selected="true">本地上传</button>
+          <button type="button" data-wstab="link" role="tab" aria-selected="false">复制链接</button>
+          <button type="button" data-wstab="qianchuan" role="tab" aria-selected="false">千川库抓取</button>
+        </div>
+        <div class="ws-upload-center">
+          <div class="ws-drop" id="wsDropZone">
+            <div class="upload-icon" id="wsDropIcon">📹</div>
+            <strong id="wsDropTitle">拖入参考视频，或选择文件</strong>
+            <p id="wsDropDesc">支持 MP4、MOV、WebM，建议不超过 500MB</p>
+            <label id="wsDropBtn"><span id="wsDropBtnText">选择视频</span><input type="file" accept="video/*" id="wsFileInput" style="display:none"></label>
+          </div>
+          <div class="ws-url-wrap" id="wsUrlWrap" style="display:none">
+            <input id="wsVideoUrl" placeholder="粘贴抖音/TikTok/小红书/B站链接...">
+            <button class="secondary" id="wsUrlLoad">读取</button>
+          </div>
+          <div class="ws-qianchuan-wrap" id="wsQianchuanWrap" style="display:none">
+            <div class="ws-qc-head"><div><strong>巨量千川素材库</strong><small id="wsQcStatus">正在检查授权配置…</small></div><button class="secondary" id="wsQcRefresh">刷新素材</button></div>
+            <div class="ws-qc-config" id="wsQcConfig" style="display:none">
+              <input id="wsQcAdvertiser" placeholder="千川广告主 ID">
+              <input id="wsQcToken" type="password" autocomplete="off" placeholder="Access-Token（仅保存在本机）">
+              <button class="primary" id="wsQcConnect">验证并连接</button>
+            </div>
+            <div class="ws-qc-grid" id="wsQcGrid"><div class="ws-qc-empty">连接后显示当前千川账户的真实视频素材</div></div>
+          </div>
+          <div class="ws-file-list" id="wsFileList"></div>
+          <div class="ws-source-status" id="wsSelectedSource"><i>○</i><div><strong>尚未选择参考视频</strong><small>从上面三种来源任选一种</small></div></div>
+        </div>
+        <div class="ws-product-picker">
+          <div><strong>商品 / 模特参考图（可选）</strong><small id="wsProductStatus">分镜替换、原料替换、人物替换时可用于保持主体一致</small></div>
+          <label class="secondary">选择参考图<input type="file" accept="image/*" id="wsProductInput"></label>
+        </div>
+        <div class="ws-material-area" id="wsMaterialArea" style="display:none">
+          <div class="ws-material-head"><strong>原料替换配置</strong><small>基于 material_analysis 自动映射原料状态，低置信度镜头进入人工确认</small></div>
+          <div class="ws-material-fields">
+            <div class="form-group"><label>源原料名称</label><input type="text" id="wsSourceMaterial" value="" placeholder="可选，留空则从拆解结果自动识别"></div>
+            <div class="form-group"><label>目标原料名称</label><input type="text" id="wsTargetMaterial" value="" placeholder="必填，如：花生"></div>
+          </div>
+          <div class="ws-material-refs">
+            <div class="ws-material-ref">
+              <div><strong id="wsRawRefLabel">主参考图</strong><small id="wsRawRefStatus">用于 raw/feeding/grinding 状态</small></div>
+              <label class="secondary">上传参考图<input type="file" accept="image/*" id="wsRawRefInput"></label>
+            </div>
+            <div class="ws-material-ref">
+              <div><strong id="wsPowderRefLabel">粉末态参考图（可选）</strong><small id="wsPowderRefStatus">缺失时可选"生成粉末参考图"</small></div>
+              <label class="secondary">上传粉末图<input type="file" accept="image/*" id="wsPowderRefInput"></label>
+              <button class="secondary" id="wsGenPowderBtn" style="margin-top:6px">🎨 生成粉末参考图</button>
+            </div>
+            <div class="ws-material-ref">
+              <div><strong id="wsLiquidRefLabel">液态参考图（可选）</strong><small id="wsLiquidRefStatus">用于 liquid 状态，缺失时液态镜头进入人工确认</small></div>
+              <label class="secondary">上传液态图<input type="file" accept="image/*" id="wsLiquidRefInput"></label>
+            </div>
+          </div>
+          <div class="ws-material-provider" id="wsMaterialProviderNotice" style="display:none"></div>
+        </div>
+        <div class="ws-options-row">
+          <div class="form-group"><label>裂变形式</label>
+            <select id="wsStrategy">
+              <option value="replace">分镜替换 · 保留脚本，替换相似镜头</option>
+              <option value="material">原料分镜替换 · 产品原料分镜换成你的</option>
+              <option value="avatar">人物替换 · 真人口播生成数字人</option>
+              <option value="hook">爆款结构 · 替换开头为爆款开头</option>
+                            <option value="remix">重新混剪 · 保留脚本重新混剪</option>
+            </select>
+          </div>
+          <div class="form-group"><label>生成模型</label>
+            <select id="wsModel"><option value="picospark_video">PicoSpark Video</option></select>
+          </div>
+          <div class="form-group"><label>生成条数</label>
+            <select id="wsBatchCount"><option value="1">1条</option><option value="3">3条</option><option value="6">6条</option></select>
+          </div>
+          <button class="primary" id="wsGenerateBtn">🧩 生成裂变计划</button>
+        </div>
+        <div class="ws-strategy-desc" id="wsStrategyDesc"></div>
+      </section>
+
+      <section class="panel ws-results-panel">
+        <div class="head">
+          <div><h3>裂变计划与结果</h3><p>先确认逐镜计划，再执行生成；成片会持续保留在这里</p></div>
+          <span id="wsResultStatus">等待选择视频</span>
+        </div>
+        <div class="body">
+          <div class="ws-result-empty" id="wsResultEmpty"><i>▦</i><strong>还没有裂变结果</strong><small>选好参考视频与裂变形式后，点击“生成裂变计划”</small></div>
+          <div class="fission-result" id="wsFissionResult" style="display:none;max-width:none;margin:0"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ====== 页面：项目管理 ====== -->
+    <div class="page" data-page="projects">
+      <div id="pmContainer" style="width:100%;box-sizing:border-box;padding:0 4px">
+        <!-- 顶部标签 -->
+        <div style="display:flex;gap:0;border-bottom:2px solid var(--line);margin-bottom:16px">
+          <button class="cv-tb-btn" id="pmTabWorkflows" style="border-radius:8px 8px 0 0;border-bottom:3px solid var(--purple);background:var(--soft);color:var(--text);padding:10px 24px;font-size:14px">团队自动化</button>
+          <button class="cv-tb-btn" id="pmTabRuns" style="border-radius:8px 8px 0 0;border-bottom:3px solid transparent;background:transparent;color:var(--muted);padding:10px 24px;font-size:14px">我的运行记录</button>
+        </div>
+        <div id="pmTabContent" style="min-height:400px"></div>
+      </div>
+    </div>
+
+    <!-- ====== 页面：素材库 ====== -->
+    <div class="page" data-page="assets">
+        <section class="panel"><div class="head"><div><h3>素材库</h3><p>按画布项目分类的已生成和已上传素材</p></div><span class="aux-muted" id="assetCount">0 个素材</span></div>
+          <div class="body">
+            <div class="aux-toolbar" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+              <button class="aux-filter active" data-assetfilter="all">全部</button><button class="aux-filter" data-assetfilter="uploaded_image">上传图片</button><button class="aux-filter" data-assetfilter="uploaded_video">上传视频</button><button class="aux-filter" data-assetfilter="source_clip">原片切割</button><button class="aux-filter" data-assetfilter="generated_image">生成图片</button><button class="aux-filter" data-assetfilter="generated_shot_video">生成分镜</button><button class="aux-filter" data-assetfilter="composition">完整成片</button>
+            </div>
+            <div class="fe-layout">
+              <div class="fe-sidebar" id="feSidebar"><div class="fe-sidebar-head">画布项目</div></div>
+              <div class="fe-content">
+                <div class="fe-toolbar">
+                  <div class="fe-breadcrumb" id="feBreadcrumb"></div>
+                  <input class="fe-search" id="feSearch" placeholder="搜索文件名…" oninput="feOnSearch()">
+                  <div class="fe-view-toggle">
+                    <button class="active" id="feViewGrid" onclick="feSetView('grid')" title="网格视图">▦</button>
+                    <button id="feViewList" onclick="feSetView('list')" title="列表视图">☰</button>
+                  </div>
+                </div>
+                <div id="assetList"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+    </div>
+<!-- ====== 页面：千川数据台 ====== -->
+    <div class="page" data-page="library">
+      <div class="lib-layout">
+        <!-- 左栏：账户和数据概览 -->
+        <aside class="qc-account">
+          <div class="qc-account-head"><strong>千川账户</strong><span class="qc-connection" id="qcConnection">未连接</span></div>
+          <div class="qc-account-id" id="qcAccountId">连接后读取当前广告主的视频素材和真实互动数据</div>
+          <div class="qc-config" id="qcDashboardConfig">
+            <input id="qcDashboardAdvertiser" placeholder="千川广告主 ID">
+            <input id="qcDashboardToken" type="password" autocomplete="off" placeholder="Access-Token（仅保存在本机）">
+            <button class="primary" id="qcDashboardConnect">验证并连接</button>
+          </div>
+          <div class="qc-summary">
+            <div class="qc-stat"><small>账户视频</small><b id="qcTotalVideos">—</b></div>
+            <div class="qc-stat"><small>总播放</small><b id="qcTotalViews">—</b></div>
+            <div class="qc-stat"><small>总互动</small><b id="qcTotalInteractions">—</b></div>
+            <div class="qc-stat"><small>高潜爆款</small><b id="qcHighPotential">—</b></div>
+          </div>
+          <div class="qc-note" id="qcDataNote">播放和互动来自千川素材接口；爆款分是本平台在当前账户内计算的相对分。</div>
+          <button class="secondary" id="qcDashboardRefresh">↻ 刷新账户数据</button>
+        </aside>
+
+        <!-- 中栏：当前账户视频瀑布流 -->
+        <div class="lib-feed">
+          <div class="lib-feed-toolbar">
+            <input id="qcVideoSearch" placeholder="搜索当前账户视频…">
+            <select id="qcVideoSort"><option value="viral">爆款分排序</option><option value="views">播放量排序</option><option value="interactions">互动量排序</option><option value="newest">最新素材</option></select>
+            <span id="qcFeedStatus" style="color:var(--muted);font-size:10px">等待连接</span>
+          </div>
+          <div class="lib-waterfall" id="libWaterfall"><div class="lib-feed-empty"><strong>连接千川后显示真实视频</strong>不会使用演示卡片或伪造数据</div></div>
+        </div>
+
+        <!-- 右栏：裂变工作台 -->
+        <div class="lib-studio">
+          <div class="lib-studio-head">
+            <div>
+              <span class="lib-studio-kicker">FISSION STUDIO</span>
+              <h3>爆款裂变工作台</h3>
+              <p id="libStudioHint">← 从中间选择一条真实视频</p>
+            </div>
+            <span class="lib-studio-status" id="libStudioStatus">待选</span>
+          </div>
+          <div class="lib-studio-preview" id="libStudioPreview">
+            <span style="font-size:40px;opacity:.3">▶</span>
+            <small id="libStudioVideoTitle" style="display:none"></small>
+          </div>
+          <div class="lib-studio-info" id="libStudioInfo" style="display:none">
+            <strong id="libVideoTitle"></strong>
+            <small id="libVideoMeta"></small>
+            <div class="lib-metrics"><span><b id="libMetricViews">—</b>播放</span><span><b id="libMetricInteractions">—</b>互动</span><span><b id="libMetricScore">—</b>爆款分</span></div>
+          </div>
+
+          <div class="lib-strategy-area" id="libStrategyArea" style="display:none">
+            <label>选择裂变形式</label>
+            <select id="libStrategy">
+              <option value="">— 选择裂变形式 —</option>
+              <option value="replace">分镜替换 · 保留脚本，替换相似镜头</option>
+              <option value="material">原料分镜替换 · 将产品原料分镜替换成你的产品</option>
+              <option value="avatar">人物替换 · 真人口播及商品镜头生成数字人片段</option>
+              <option value="hook">爆款结构 · 筛选账户内爆款开头+脚本，替换原视频开头</option>
+                            <option value="remix">重新混剪 · 保留脚本，重新混剪分镜</option>
+            </select>
+            <div class="lib-strategy-desc" id="libStrategyDesc"></div>
+
+            <div class="lib-gen-params">
+              <div class="form-group"><label>生成模型</label><select id="libModel"><option value="picospark_video">PicoSpark Video</option></select></div>
+              <div class="form-row">
+                <div class="form-group"><label>目标时长</label><select id="libDuration"><option value="15">15s</option><option value="30">30s</option><option value="60">60s</option></select></div>
+                <div class="form-group"><label>生成条数</label><select id="libBatchCount"><option value="1">1条</option><option value="3">3条</option><option value="6">6条</option><option value="10">10条</option></select></div>
+              </div>
+            </div>
+
+            <div class="form-group"><label>替换素材（商品图/模特图）</label><div class="drop" style="min-height:70px"><label>选择图片<input type="file" accept="image/*" id="libProductImage"></label></div></div>
+            <button class="primary" style="width:100%;margin-top:14px" id="libGenerateBtn" disabled>🧩 生成裂变计划</button>
+          </div>
+
+          <div class="lib-result-area" id="libResultArea" style="display:none">
+            <div class="lib-result-head"><strong>裂变计划与结果</strong><span id="libResultStatus">等待生成计划</span></div>
+            <div id="libResultList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ====== 页面：AI 数字人 ====== -->
+    <div class="page" data-page="advanced">
+      <div class="grid-2">
+        <section class="panel"><div class="head"><div><h3>AI 数字人口播</h3><p>输入脚本，生成数字人视频</p></div></div><div class="body">
+          <div class="form-group"><label>口播脚本</label><textarea rows="4" placeholder="输入数字人要说的脚本..."></textarea></div>
+          <div class="form-row"><div class="form-group"><label>数字人形象</label><select><option>商务女</option><option>商务男</option><option>休闲女</option><option>休闲男</option><option>时尚女</option></select></div>
+          <div class="form-group"><label>语言</label><select><option>中文</option><option>英文</option><option>日文</option></select></div></div>
+          <button class="primary" style="width:100%" onclick="toast('数字人口型服务尚未接入')">🧑‍💼 生成数字人视频</button>
+        </div></section>
+        <section class="panel"><div class="head"><div><h3>数字人结果</h3></div></div><div class="body"><div class="result-box">生成后显示数字人视频</div></div></section>
+      </div>
+    </div>
+
+    <!-- ====== 页面：AI 助理 ====== -->
+    <div class="page" data-page="assistant">
+      <section class="panel">
+        <div class="head"><div><h3>AI 助理</h3><p>用自然语言下达指令，AI 自动拆解并执行</p></div></div>
+        <div class="body">
+          <div class="chat-box" id="chatBox">
+            <div class="chat-msg bot">你好！我是 AI 助理。告诉我你想做什么，我来帮你拆解任务并执行。<br><br>例如：「帮我拆解这条视频，生成同款，加英文字幕」</div>
+          </div>
+          <div class="chat-input">
+            <input id="chatInput" placeholder="输入指令..." onkeydown="if(event.key==='Enter')sendChat()">
+            <button class="primary" onclick="sendChat()">发送</button>
+          </div>
+          <div class="examples">
+            <button class="example-btn" onclick="document.getElementById('chatInput').value='帮我拆解这条视频，生成同款，加英文字幕'">拆解+生成+英文字幕</button>
+            <button class="example-btn" onclick="document.getElementById('chatInput').value='把商品链接生成带货视频'">链接生视频</button>
+            <button class="example-btn" onclick="document.getElementById('chatInput').value='拆解这条爆款，导出Prompt给我'">导出 Prompt</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ====== 页面：设置 ====== -->
+    <div class="page" data-page="settings">
+      <!-- Provider 状态 -->
+      <section class="panel" style="margin-bottom:20px"><div class="head"><div><h3>服务状态</h3><p>当前已接入的生成服务可用性</p></div></div><div class="body">
+        <div id="settingsProviderStatus" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px"></div>
+      </div></section>
+
+      <!-- API 密钥配置 -->
+      <section class="panel" style="margin-bottom:20px"><div class="head"><div><h3>API 密钥配置</h3><p>PicoSpark 是当前唯一接入的生成服务</p></div></div><div class="body">
+        <div class="form-group"><label>PicoSpark API Key</label><div id="settingPicosparkKeyHint" style="font-size:12px;color:var(--muted);padding:8px 0">通过环境变量 PICOSPARK_API_KEY 配置</div></div>
+        <div class="form-group"><label>FFmpeg 路径（可选）</label><input type="text" id="settingFfmpegPath" placeholder="留空使用系统默认" style="width:100%;box-sizing:border-box"></div>
+      </div></section>
+
+      <!-- 视频生成参数 -->
+      <section class="panel" style="margin-bottom:20px"><div class="head"><div><h3>视频生成参数</h3><p>异步视频生成的轮询和超时设置</p></div></div><div class="body">
+        <div style="display:flex;gap:16px;flex-wrap:wrap">
+          <div class="form-group" style="flex:1;min-width:200px"><label>最大轮询次数</label><input type="number" id="settingMaxPolls" placeholder="120（默认）" style="width:100%;box-sizing:border-box"></div>
+          <div class="form-group" style="flex:1;min-width:200px"><label>超时秒数</label><input type="number" id="settingDeadline" placeholder="900（默认15分钟）" style="width:100%;box-sizing:border-box"></div>
+        </div>
+      </div></section>
+
+      <!-- 数据管理 -->
+      <section class="panel" style="margin-bottom:20px"><div class="head"><div><h3>数据管理</h3><p>磁盘占用与孤儿素材清理</p></div></div><div class="body">
+        <div id="settingsDiskInfo" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:14px"></div>
+        <button class="cv-tb-btn danger" onclick="settingsCleanupOrphans()">清理孤儿素材</button>
+        <span id="settingsCleanupResult" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
+      </div></section>
+
+      <!-- 保存按钮 -->
+      <button class="primary" onclick="settingsSave()">💾 保存配置</button>
+    </div>
+  </main>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+// ====== Toast ======
+function toast(m){const e=document.getElementById('toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2400)}
+
+// ====== 导入视频全局状态：/api/import → /api/analyze ======
+let importedVideoPath='';
+let importVideoPromise=null;
+let latestAnalysisData=null;
+let latestAnalysisVideoPath='';
+function clearImportedVideoPath(){
+  importedVideoPath='';
+  latestAnalysisData=null;
+  latestAnalysisVideoPath='';
+  const useButton=document.getElementById('btnUseFission');if(useButton)useButton.disabled=true;
+}
+async function importVideoSource({file=null,url=''}){
+  const formData=new FormData();
+  if(file)formData.append('file',file);
+  else if(url)formData.append('url',url);
+  else throw new Error('请提供视频文件或链接');
+  const task=(async()=>{
+    const res=await fetch('/api/import',{method:'POST',body:formData});
+    const data=await res.json();
+    if(!res.ok||data.status!=='ok')throw new Error(data.message||'视频导入失败');
+    if(!data.videoPath)throw new Error('导入成功，但后端没有返回受控视频引用');
+    importedVideoPath=data.videoPath;
+    return data;
+  })();
+  importVideoPromise=task;
+  try{return await task}
+  finally{if(importVideoPromise===task)importVideoPromise=null}
+}
+
+// ====== 页面切换 ======
+// ====== PicoSpark OAuth 登录 ======
+let _authPollTimer=null;
+async function authCheckStatus(){
+  try{
+    const r=await fetch('/api/auth/status').then(r=>r.json());
+    if(r.status==='logged_in'){
+      document.getElementById('authAvatar').textContent=(r.user_id||'').slice(-4);
+      document.getElementById('authName').textContent='PicoSpark #'+(r.user_id||'').slice(-6);
+      const bal=r.credits&&r.credits.balance!=null?('积分: '+r.credits.balance):'已登录';
+      document.getElementById('authCredits').textContent=bal;
+      document.getElementById('authLogoutBtn').style.display='inline-block';
+      return true;
+    }
+  }catch(e){}
+  document.getElementById('authAvatar').textContent='未登录';
+  document.getElementById('authName').textContent='未登录';
+  document.getElementById('authCredits').textContent='点击登录 PicoSpark';
+  document.getElementById('authLogoutBtn').style.display='none';
+  return false;
+}
+async function authLogin(){
+  try{
+    const r=await fetch('/api/auth/login').then(r=>r.json());
+    if(r.status!=='ok'){toast('获取授权地址失败','error');return;}
+    const w=window.open(r.auth_url,'pico_auth','width=600,height=700');
+    if(_authPollTimer)clearInterval(_authPollTimer);
+    let tries=0;
+    _authPollTimer=setInterval(async()=>{
+      tries++;
+      const ok=await authCheckStatus();
+      if(ok){clearInterval(_authPollTimer);_authPollTimer=null;toast('PicoSpark 登录成功','ok');try{w.close();}catch(e){}}
+      if(tries>60){clearInterval(_authPollTimer);_authPollTimer=null;}
+    },3000);
+  }catch(e){toast('登录失败: '+e.message,'error');}
+}
+async function authLogout(){
+  try{
+    await fetch('/api/auth/logout',{method:'POST'});
+    await authCheckStatus();
+    toast('已退出登录','ok');
+  }catch(e){}
+}
+document.getElementById('authProfile').addEventListener('click',async()=>{
+  const r=await fetch('/api/auth/status').then(r=>r.json());
+  if(r.status!=='logged_in')authLogin();
+});
+document.getElementById('authLogoutBtn').addEventListener('click',async(e)=>{
+  e.stopPropagation();
+  authLogout();
+});
+// 页面加载时检查登录状态
+authCheckStatus();
+// 每30秒刷新积分
+setInterval(authCheckStatus,30000);
+
+// ====== 软件更新检查 ======
+let _forceUpdate=false;
+let _updateDownloaded=false;
+async function checkForUpdates(){
+  if(!window.electronAPI) return; // 非 Electron 环境跳过
+  try{
+    const r=await window.electronAPI.checkForUpdates();
+    if(r.hasUpdate){
+      if(r.force){
+        _forceUpdate=true;
+        showUpdateOverlay(r.version,r.message||'当前版本过低，必须更新后才能继续使用',true);
+      }else{
+        showUpdateOverlay(r.version,r.message||'发现新版本，建议更新',false);
+      }
+    }
+  }catch(e){console.error('update check error',e);}
+}
+function showUpdateOverlay(version,message,force){
+  // 如果已有更新遮罩，不重复创建
+  if(document.getElementById('updateOverlay')) return;
+  const overlay=document.createElement('div');
+  overlay.id='updateOverlay';
+  overlay.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:99999;display:flex;align-items:center;justify-content:center';
+  const box=document.createElement('div');
+  box.style.cssText='background:#1a1d2e;border-radius:16px;padding:32px 40px;max-width:420px;text-align:center;color:#e7e9f5;font-family:system-ui';
+  box.innerHTML='<div style="font-size:22px;font-weight:700;margin-bottom:12px">发现新版本 v'+version+'</div>'+
+    '<div style="font-size:14px;color:#a8abc0;margin-bottom:24px">'+message+'</div>'+
+    '<button id="updateBtn" style="background:#6366f1;color:#fff;border:none;border-radius:10px;padding:10px 32px;font-size:14px;cursor:pointer;margin-right:8px">立即更新</button>'+
+    (force?'':'<button id="updateLaterBtn" style="background:transparent;color:#a8abc0;border:1px solid #2f3158;border-radius:10px;padding:10px 24px;font-size:14px;cursor:pointer">稍后</button>');
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  document.getElementById('updateBtn').onclick=async()=>{
+    document.getElementById('updateBtn').textContent='下载中...';
+    document.getElementById('updateBtn').disabled=true;
+    if(window.electronAPI) await window.electronAPI.downloadUpdate();
+  };
+  if(!force){
+    document.getElementById('updateLaterBtn').onclick=()=>{
+      overlay.remove();
+    };
+  }
+}
+// 监听更新下载完成
+if(window.electronAPI){
+  window.electronAPI.onUpdateDownloaded(()=>{
+    const btn=document.getElementById('updateBtn');
+    if(btn){ btn.textContent='安装并重启'; btn.disabled=false; btn.onclick=()=>window.electronAPI.installUpdate(); }
+    _updateDownloaded=true;
+    toast('更新已下载，点击安装并重启','ok');
+  });
+}
+// 登录成功后检查更新
+const _origAuthCheck=authCheckStatus;
+authCheckStatus=async function(){
+  const ok=await _origAuthCheck();
+  if(ok && window.electronAPI){ setTimeout(checkForUpdates,2000); }
+  return ok;
+};
+
+const pageMeta={overview:['裂变画布','FISSION CANVAS'],projects:['项目管理','PROJECTS'],assets:['素材库','ASSETS'],library:['千川数据台','QIANCHUAN DATA STUDIO'],advanced:['AI 数字人','AI DIGITAL HUMAN'],assistant:['AI 助理','AI ASSISTANT'],settings:['设置','SETTINGS']};
+document.querySelectorAll('.nav button').forEach(btn=>{
+  btn.onclick=()=>{
+    document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    const page=btn.dataset.page;
+    document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===page));
+    const meta=pageMeta[page]||['',''];
+    document.getElementById('pageTitle').textContent=meta[0];
+    document.getElementById('eyebrow').textContent=meta[1];
+    if(page==='library')loadQianchuanDashboard();
+    if(page==='projects')loadProjectManagementPage();
+    if(page==='assets')loadAssetsPage();
+    if(page==='settings')loadSettingsPage();
+  };
+});
+
+// ====== 设置页 ======
+window.loadSettingsPage=async function(){
+  try{
+    const r=await fetch('/api/settings').then(r=>r.json());
+    if(!r||r.status!=='ok'){ return; }
+    // provider 状态
+    const psEl=document.getElementById('settingsProviderStatus'); if(!psEl) return;
+    const cards=[];
+    // PicoSpark 图片
+    const pi=r.picospark.image;
+    cards.push(settingsProviderCard('PicoSpark 图片',pi.available,pi.reason||'已配置'));
+    // PicoSpark 视频
+    const pv=r.picospark.video;
+    cards.push(settingsProviderCard('PicoSpark 视频',pv.available,pv.reason||'已配置'));
+    // FFmpeg
+    cards.push(settingsProviderCard('FFmpeg',r.ffmpeg.available,r.ffmpeg.path?('路径：'+r.ffmpeg.path):'未配置，使用系统默认'));
+    // Gemini
+    cards.push(settingsProviderCard('Gemini 提示词',r.gemini.available,r.gemini.reason));
+    // 千川
+    cards.push(settingsProviderCard('千川数据',r.qianchuan.configured,r.qianchuan.configured?('广告主：'+r.qianchuan.advertiser_id):'未配置'));
+    psEl.innerHTML=cards.join('');
+    // 密钥提示
+    const khEl=document.getElementById('settingPicosparkKeyHint');
+    if(khEl) khEl.textContent=r.picospark.api_key_masked?('当前：'+r.picospark.api_key_masked):'未配置';
+    // FFmpeg
+    const ffEl=document.getElementById('settingFfmpegPath');
+    if(ffEl) ffEl.value=r.ffmpeg.path||'';
+    // 视频参数
+    const mpEl=document.getElementById('settingMaxPolls');
+    if(mpEl) mpEl.value=r.video_params.max_polls||'';
+    const dlEl=document.getElementById('settingDeadline');
+    if(dlEl) dlEl.value=r.video_params.deadline_seconds||'';
+    // 磁盘
+    const dEl=document.getElementById('settingsDiskInfo');
+    if(dEl){
+      const items=[
+        {label:'临时文件',value:r.disk.temp_mb+' MB'},
+        {label:'输出素材',value:r.disk.output_mb+' MB'},
+        {label:'孤儿清单',value:r.disk.orphan_manifests+' 个'},
+        {label:'孤儿素材',value:r.disk.orphan_assets+' 个'},
+      ];
+      dEl.innerHTML=items.map(it=>'<div style="background:var(--soft);border-radius:10px;padding:14px"><small style="color:var(--muted);font-size:11px">'+it.label+'</small><div style="font-size:18px;font-weight:700;margin-top:4px">'+it.value+'</div></div>').join('');
+    }
+  }catch(e){ console.error('settings load error',e); }
+};
+
+function settingsProviderCard(name,available,desc){
+  const color=available?'var(--green)':'#ff6b6b';
+  const bg=available?'#e8f5ed':'#fff0ef';
+  const dot=available?'●':'○';
+  return '<div style="background:var(--soft);border-radius:10px;padding:14px;border-left:3px solid '+color+'">'+
+    '<div style="display:flex;align-items:center;gap:6px"><span style="color:'+color+';font-size:14px">'+dot+'</span><strong style="font-size:13px">'+name+'</strong></div>'+
+    '<div style="font-size:11px;color:var(--muted);margin-top:6px">'+(desc||'')+'</div>'+
+    '</div>';
+}
+
+window.settingsSave=async function(){
+  const payload={
+    ffmpeg_path:(document.getElementById('settingFfmpegPath')||{}).value||'',
+    video_max_polls:(document.getElementById('settingMaxPolls')||{}).value||'',
+    video_deadline_seconds:(document.getElementById('settingDeadline')||{}).value||'',
+  };
+  if(!payload.ffmpeg_path){ delete payload.ffmpeg_path; }
+  if(!payload.video_max_polls){ delete payload.video_max_polls; }
+  if(!payload.video_deadline_seconds){ delete payload.video_deadline_seconds; }
+  try{
+    const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json());
+    if(r&&r.status==='ok'){ toast('配置已保存'); loadSettingsPage(); }
+    else { toast((r&&r.message)||'保存失败'); }
+  }catch(e){ toast('保存失败：'+e.message); }
+};
+
+window.settingsCleanupOrphans=async function(){
+  if(!confirm('确定清理孤儿素材？将删除所有已无画布项目对应的素材文件和清单。')) return;
+  try{
+    const r=await fetch('/api/settings/cleanup-orphans',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){
+      const el=document.getElementById('settingsCleanupResult');
+      if(el) el.textContent='已清理 '+r.deleted_manifests+' 个清单，'+r.deleted_files+' 个素材文件';
+      toast('清理完成');
+      loadSettingsPage();
+    } else { toast((r&&r.message)||'清理失败'); }
+  }catch(e){ toast('清理失败：'+e.message); }
+};
+
+// ====== Tab 切换（通用） ======
+function setupTabs(selector,panelSelector){
+  document.querySelectorAll(selector).forEach(btn=>{
+    btn.onclick=()=>{
+      const group=btn.parentElement;
+      group.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab=btn.dataset.tab||btn.dataset.gentab||btn.dataset.pptab||btn.dataset.adtab;
+      const attr=Object.keys(btn.dataset)[0];
+      document.querySelectorAll(panelSelector).forEach(p=>p.style.display=p.dataset[Object.keys(p.dataset)[0]]===tab?'block':'none');
+    };
+  });
+}
+setupTabs('.tabs button[data-tab]','.panel');
+
+// ====== AI 助理 ======
+function sendChat(){
+  const input=document.getElementById('chatInput');
+  const msg=input.value.trim();
+  if(!msg)return;
+  const box=document.getElementById('chatBox');
+  box.innerHTML+=`<div class="chat-msg user">${msg}</div>`;
+  input.value='';
+  box.scrollTop=box.scrollHeight;
+  setTimeout(()=>{
+    fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'message='+encodeURIComponent(msg)})
+      .then(r=>r.json()).then(data=>{
+        box.innerHTML+=`<div class="chat-msg bot">${data.reply}</div>`;
+        box.scrollTop=box.scrollHeight;
+      });
+  },500);
+}
+
+// ====== 文件上传并导入 ======
+var _vf=document.getElementById('videoFile');if(_vf)_vf.addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  clearImportedVideoPath();
+  document.getElementById('importStatus').textContent='导入中';
+  try{
+    await importVideoSource({file:f});
+    document.getElementById('importStatus').textContent='已导入';
+    toast('视频已导入：'+f.name);
+  }catch(error){document.getElementById('importStatus').textContent='导入失败';toast(error.message)}
+});
+var _vu=document.getElementById('videoUrl');if(_vu)_vu.addEventListener('input',()=>{
+  clearImportedVideoPath();
+  document.getElementById('importStatus').textContent='等待读取';
+});
+
+document.getElementById('newTask').onclick=()=>{
+  document.querySelector('.nav button[data-page="overview"]').click();
+};
+
+// ====== 裂变工作台：三种视频来源统一进入同一条裂变链路 ======
+let wsCurrentTab='video';
+let wsProductFiles=[];
+let wsVideoFile=null;
+let wsVideoUrlValue='';
+let wsQianchuanVideos=[];
+let wsQianchuanSelected=null;
+
+function wsSetSourceSummary(title,detail,ready=true){
+  const box=document.getElementById('wsSelectedSource');
+  box.classList.toggle('ready',ready);
+  box.innerHTML=`<i>${ready?'✓':'○'}</i><div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(detail)}</small></div>`;
+  document.getElementById('wsResultStatus').textContent=ready?'参考视频已就绪':'等待选择视频';
+}
+
+function wsRenderFiles(){
+  const list=document.getElementById('wsFileList');
+  if(wsCurrentTab==='video'&&wsVideoFile){
+    list.innerHTML=`<div class="ws-file-item"><div class="ws-file-thumb">▶</div><div><strong>${escapeHtml(wsVideoFile.name)}</strong><small>${(wsVideoFile.size/1024/1024).toFixed(1)} MB · ${escapeHtml(wsVideoFile.type||'video')}</small></div><button class="ws-file-remove" id="wsRemoveVideo" aria-label="移除视频">×</button></div>`;
+    document.getElementById('wsRemoveVideo').onclick=()=>{
+      wsVideoFile=null;clearImportedVideoPath();wsRenderFiles();wsSetSourceSummary('尚未选择参考视频','从上面三种来源任选一种',false);
+    };
+  }else list.innerHTML='';
+}
+
+document.querySelectorAll('.ws-tabs-center button').forEach(btn=>{
+  btn.onclick=()=>{
+    document.querySelectorAll('.ws-tabs-center button').forEach(item=>{item.classList.toggle('active',item===btn);item.setAttribute('aria-selected',item===btn?'true':'false')});
+    wsCurrentTab=btn.dataset.wstab;
+    document.getElementById('wsDropZone').style.display=wsCurrentTab==='video'?'flex':'none';
+    document.getElementById('wsUrlWrap').style.display=wsCurrentTab==='link'?'flex':'none';
+    document.getElementById('wsQianchuanWrap').style.display=wsCurrentTab==='qianchuan'?'block':'none';
+    wsRenderFiles();
+    if(wsCurrentTab==='qianchuan')loadQianchuanVideos();
+  };
+});
+
+function wsAcceptVideo(file){
+  if(!file)return;
+  if(!file.type.startsWith('video/'))return toast('请选择视频文件');
+  if(file.size>500*1024*1024)return toast('视频超过 500MB，请压缩后上传');
+  wsVideoFile=file;wsVideoUrlValue='';wsQianchuanSelected=null;clearImportedVideoPath();
+  wsSetSourceSummary('本地视频已选择',`${file.name} · ${(file.size/1024/1024).toFixed(1)} MB`);
+  wsRenderFiles();toast('已选择视频：'+file.name);
+}
+document.getElementById('wsFileInput').addEventListener('change',event=>{wsAcceptVideo(event.target.files[0]);event.target.value=''});
+['dragenter','dragover'].forEach(type=>document.getElementById('wsDropZone').addEventListener(type,event=>{event.preventDefault();document.getElementById('wsDropZone').classList.add('drag')}));
+['dragleave','drop'].forEach(type=>document.getElementById('wsDropZone').addEventListener(type,event=>{event.preventDefault();document.getElementById('wsDropZone').classList.remove('drag')}));
+document.getElementById('wsDropZone').addEventListener('drop',event=>wsAcceptVideo(event.dataTransfer.files[0]));
+
+document.getElementById('wsProductInput').addEventListener('change',event=>{
+  const file=event.target.files[0]||null;
+  wsProductFiles=file?[file]:[];
+  document.getElementById('wsProductStatus').textContent=file?`已选择：${file.name}`:'分镜替换、原料替换、人物替换时可用于保持主体一致';
+  if(file)toast('已添加参考图：'+file.name);
+});
+
+document.getElementById('wsUrlLoad').onclick=async()=>{
+  const url=document.getElementById('wsVideoUrl').value.trim();
+  if(!url)return toast('请先粘贴视频链接');
+  if(!/^https?:\/\//i.test(url))return toast('链接格式不正确，请粘贴完整的 http(s) 视频链接');
+  const btn=document.getElementById('wsUrlLoad');btn.disabled=true;btn.textContent='读取中…';
+  try{
+    clearImportedVideoPath();
+    await importVideoSource({url});
+    wsVideoUrlValue=url;wsVideoFile=null;wsQianchuanSelected=null;
+    document.getElementById('wsVideoUrl').style.borderColor='var(--green)';
+    btn.textContent='✓ 已读取';btn.style.borderColor='var(--green)';btn.style.color='var(--green)';
+    wsSetSourceSummary('链接视频已导入',url);
+    toast('视频已读取，可直接创建裂变计划');
+  }catch(error){
+    wsVideoUrlValue='';btn.textContent='读取';btn.style.borderColor='';btn.style.color='';
+    wsSetSourceSummary('链接读取失败',error.message,false);toast('读取失败：'+error.message);
+  }finally{btn.disabled=false}
+};
+document.getElementById('wsVideoUrl').addEventListener('input',function(){
+  this.style.borderColor='';const btn=document.getElementById('wsUrlLoad');btn.textContent='读取';btn.style.borderColor='';btn.style.color='';btn.disabled=false;
+  if(wsVideoUrlValue){wsVideoUrlValue='';clearImportedVideoPath();wsSetSourceSummary('尚未选择参考视频','链接已修改，请重新读取',false)}
+});
+
+function wsRenderQianchuan(videos){
+  const grid=document.getElementById('wsQcGrid');
+  if(!videos.length){grid.innerHTML='<div class="ws-qc-empty" style="grid-column:1/-1">当前账户没有返回可用视频素材</div>';return}
+  grid.innerHTML=videos.map((video,index)=>{
+    const cover=/^https:\/\//i.test(video.cover_url||'')?`background-image:url(&quot;${escapeHtml(video.cover_url)}&quot;)`:'';
+    const duration=Number(video.duration)||0;
+    return `<button class="ws-qc-card" type="button" data-qc-index="${index}"><span class="ws-qc-cover" style="${cover}">${cover?'':'▶'}</span><span class="ws-qc-info"><strong>${escapeHtml(video.title||'未命名千川素材')}</strong><small>${duration?duration.toFixed(1)+'s · ':''}${escapeHtml(String(video.width||0))}×${escapeHtml(String(video.height||0))}</small><small>播放 ${Number(video.view_count)||0} · 点赞 ${Number(video.like_count)||0}</small></span></button>`;
+  }).join('');
+  grid.querySelectorAll('[data-qc-index]').forEach(card=>card.onclick=()=>selectQianchuanVideo(Number(card.dataset.qcIndex),card));
+}
+async function loadQianchuanVideos(){
+  const status=document.getElementById('wsQcStatus');const config=document.getElementById('wsQcConfig');const grid=document.getElementById('wsQcGrid');
+  status.textContent='正在读取真实千川素材…';grid.innerHTML='<div class="ws-qc-empty" style="grid-column:1/-1">加载中…</div>';
+  try{
+    const response=await fetch('/api/qianchuan/videos?page=1&page_size=20');const data=await response.json();
+    if(data.status==='unconfigured'||data.configured===false){status.textContent='尚未配置：填写官方授权信息后读取当前账户素材';config.style.display='grid';wsQianchuanVideos=[];grid.innerHTML='<div class="ws-qc-empty" style="grid-column:1/-1">这里不会显示演示数据。连接千川后只显示当前账户的真实视频。</div>';return}
+    if(!response.ok||data.status!=='ok')throw new Error(data.message||'千川素材读取失败');
+    config.style.display='none';wsQianchuanVideos=data.videos||[];status.textContent=`广告主 ${data.advertiser_id} · ${wsQianchuanVideos.length} 条素材`;
+    wsRenderQianchuan(wsQianchuanVideos);
+  }catch(error){status.textContent='读取失败：'+error.message;grid.innerHTML='<div class="ws-qc-empty" style="grid-column:1/-1">请检查授权权限或网络后重试</div>'}
+}
+async function selectQianchuanVideo(index,card){
+  const video=wsQianchuanVideos[index];if(!video)return;
+  const cards=document.querySelectorAll('.ws-qc-card');cards.forEach(item=>item.disabled=true);card.classList.add('selected');
+  document.getElementById('wsQcStatus').textContent='正在从千川下载参考视频…';
+  try{
+    const body=new FormData();body.append('video_id',video.video_id);
+    const response=await fetch('/api/qianchuan/import',{method:'POST',body});const data=await response.json();
+    if(!response.ok||data.status!=='ok'||!data.videoPath)throw new Error(data.message||'千川视频导入失败');
+    clearImportedVideoPath();importedVideoPath=data.videoPath;wsQianchuanSelected=data.video||video;wsVideoFile=null;wsVideoUrlValue='';
+    cards.forEach(item=>item.classList.toggle('selected',item===card));
+    wsSetSourceSummary('千川素材已导入',wsQianchuanSelected.title||video.video_id);
+    document.getElementById('wsQcStatus').textContent='已选择：'+(wsQianchuanSelected.title||video.video_id);toast('千川视频已导入工作台');
+  }catch(error){card.classList.remove('selected');document.getElementById('wsQcStatus').textContent='导入失败：'+error.message;toast('千川导入失败：'+error.message)}
+  finally{cards.forEach(item=>item.disabled=false)}
+}
+document.getElementById('wsQcRefresh').onclick=loadQianchuanVideos;
+document.getElementById('wsQcConnect').onclick=async()=>{
+  const advertiser=document.getElementById('wsQcAdvertiser').value.trim();const token=document.getElementById('wsQcToken').value.trim();const button=document.getElementById('wsQcConnect');
+  if(!advertiser||!token)return toast('请填写千川广告主 ID 和 Access-Token');
+  button.disabled=true;button.textContent='验证中…';
+  try{
+    const body=new FormData();body.append('advertiser_id',advertiser);body.append('access_token',token);
+    const response=await fetch('/api/qianchuan/config',{method:'POST',body});const data=await response.json();
+    if(!response.ok||data.status!=='ok')throw new Error(data.message||'授权验证失败');
+    document.getElementById('wsQcToken').value='';toast('千川授权验证成功');await loadQianchuanVideos();
+  }catch(error){toast(error.message)}finally{button.disabled=false;button.textContent='验证并连接'}
+};
+
+const strategyDescs={
+  replace:'保留原视频脚本、节拍和镜头时长，逐镜生成同表达意图的新画面；商品图用于锁定产品一致性。',
+  material:'只定位产品、原料、成分和制作过程镜头并替换，人物口播与其他叙事镜头保持原逻辑。',
+  avatar:'定位真人口播镜头，保留口播词和节奏后交给数字人口型服务。未配置数字人服务时只生成计划，不伪造结果。',
+  hook:'只重做前3–5秒钩子，后续正文、证据和转化结构保持不变。',
+  expand:'在原片前插入2–3秒新前贴，原视频整体后移并保持正文顺序。',
+  remix:'保留每个镜头的脚本功能，重做视觉、景别、运镜、剪辑密度和转场，而不是简单随机打乱。',
+};
+const fissionOperationLabels={
+  keep:'保留',replace_visual:'替换视觉',replace_material:'替换原料',replace_avatar:'替换人物',replace_hook:'替换钩子',insert_preroll:'新增前贴',remix_visual:'重做混剪',
+};
+const picosparkModeLabels={
+  multireference_image:'PicoSpark 多图参考（本地视频无直链，使用3帧关键帧）',
+  multireference_image_safe_retry:'PicoSpark 多图参考（已自动剔除误判关键帧）',
+  target_reference_only_safe_retry:'PicoSpark 目标原料参考（原场景帧误判已剔除）',
+  target_reference_only_service_fallback:'PicoSpark 目标原料参考（多图服务故障自动降级）',
+  first_frame:'PicoSpark 首帧参考',
+  text_to_video:'PicoSpark 文生视频',
+  standard:'PicoSpark 标准生成',
+};
+function picosparkModeLabel(mode){return picosparkModeLabels[mode]||mode||''}
+function picosparkModeBadge(shot){
+  if(!shot.precise_multimodal)return '';
+  // 本地参考计划中默认显示多图参考
+  return '<span class="fission-shot-badge multimodal">'+escapeHtml(picosparkModeLabels.multireference_image)+'</span>';
+}
+function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]))}
+function fissionOptions(strategy,extra={}){
+  return {hook_seconds:5,preroll_seconds:3,remix_strength:'medium',avatar_provider_configured:false,...extra};
+}
+async function requestFissionPlan({strategy,storyboard,report,count,model,videoPath,productFile,productContext='',options={},materialProfile=null,powderFile=null,liquidFile=null,rawRefFile=null,powderAssetId=''}){
+  const formData=new FormData();
+  formData.append('strategy',strategy);
+  formData.append('storyboard',JSON.stringify(storyboard||[]));
+  formData.append('report',JSON.stringify(report||{}));
+  formData.append('count',String(count||1));
+  formData.append('model',model||'picospark_video');
+  formData.append('video_path',videoPath||'');
+  formData.append('product_context',productContext||'');
+  formData.append('options',JSON.stringify(options||{}));
+  if(materialProfile)formData.append('material_profile',JSON.stringify(materialProfile));
+  // material 策略：rawRefFile 优先作为 file，只传一个 file；其他策略用 productFile
+  const refFile=rawRefFile||productFile;
+  if(refFile)formData.append('file',refFile);
+  // 粉末参考图：手动上传优先，否则用 AI 生成的 asset_id
+  if(powderFile)formData.append('powder_file',powderFile);
+  else if(powderAssetId)formData.append('powder_asset_id',powderAssetId);
+  // 液态参考图
+  if(liquidFile)formData.append('liquid_file',liquidFile);
+  const res=await fetch('/api/fission/plan',{method:'POST',body:formData});
+  const data=await res.json();
+  if(!res.ok||data.status!=='ok')throw new Error(data.message||'裂变计划生成失败');
+  return data.plan;
+}
+function operationSummary(counts={}){
+  return Object.entries(counts).map(([key,value])=>`<span class="fission-operation">${escapeHtml(fissionOperationLabels[key]||key)} ${value}镜</span>`).join('');
+}
+function showFissionVideos(container,data){
+  const results=data.results||[];
+  const cards=results.map(item=>{
+    const hasOutput=['ok','degraded','fallback_only'].includes(item.status)&&item.video_url;
+    if(!hasOutput)return `<div class="fission-video-card"><div class="fission-result-state fallback">裂变失败，没有可用成片</div><strong>版本 ${item.variant_id||'—'} · 生成失败</strong><small>${escapeHtml(item.message||'没有得到可用成片')}</small></div>`;
+    const quality=item.quality||{};
+    const score=quality.overall??'—';
+    const state=item.status==='ok'
+      ?{className:'success',label:item.result_type==='remixed'?'本机混剪成功':'裂变生成成功',download:'下载裂变成片'}
+      :item.status==='degraded'
+        ?{className:'degraded',label:'部分替换完成：成片含原片回退镜头',download:'下载部分替换版'}
+        :{className:'fallback',label:'全部回退原片（非裂变结果）',download:'下载原片回退版（非裂变结果）'};
+    const warningItems=(item.warnings||[]).map(text=>`<small>⚠ ${escapeHtml(text)}</small>`).join('');
+    const warnings=warningItems?`<details class="fission-warning-list" ${item.status==='fallback_only'?'open':''}><summary>查看 ${item.warnings.length} 条生成/回退明细</summary>${warningItems}</details>`:'';
+    const fallbackCount=Number(item.fallback_clips)||0;
+    const keptCount=Number(item.kept_clips)||0;
+    const providers=item.providers||[];
+    const modes=item.modes||[];
+    const stateMappings=item.state_mappings||[];
+    const providerInfo=providers.length?` · 提供方 ${providers.join(',')}`:'';
+    const modeInfo=modes.length?` · 模式 ${modes.map(m=>picosparkModeLabel(m)).join('；')}`:'';
+    const stateMapInfo=stateMappings.length?`<small style="display:block;margin-top:3px">状态映射：${stateMappings.map(m=>escapeHtml(m.source_material||'')+' '+escapeHtml(m.source_state||'')+'→'+escapeHtml(m.target_material||'')+' '+escapeHtml(m.target_state||'')).join('；')}</small>`:'';
+    return `<div class="fission-video-card"><div class="fission-result-state ${state.className}">${state.label}<small>${escapeHtml(item.message||'')}</small></div><video controls preload="metadata" src="${escapeHtml(item.video_url)}"></video><strong>版本 ${item.variant_id} · ${escapeHtml(item.style||'')}<span class="quality-score">质检 ${escapeHtml(score)} · ${escapeHtml(quality.grade||'待检')}</span></strong><small>目标镜头生成 ${item.generated_success||0}/${item.generated_clips||0} · 回退原片 ${fallbackCount} 镜 · 原样保留 ${keptCount} 镜 · 耗时 ${escapeHtml(item.elapsed||0)}s${escapeHtml(providerInfo)}${escapeHtml(modeInfo)}</small>${stateMapInfo}<div class="fission-quality"><span><b>${escapeHtml(quality.actual_duration??'—')}s</b>实际时长</span><span><b>${escapeHtml(quality.width||'—')}×${escapeHtml(quality.height||'—')}</b>分辨率</span><span><b>${escapeHtml(quality.coverage_score??'—')}</b>有效替换覆盖分</span></div>${warnings}<a href="${escapeHtml(item.video_url)}" download>${state.download}</a></div>`;
+  }).join('');
+  container.insertAdjacentHTML('beforeend',`<div class="fission-video-grid">${cards}</div>`);
+}
+function updateFissionProgress(container,job){
+  let box=container.querySelector('[data-fission-progress]');
+  if(!box){
+    container.insertAdjacentHTML('beforeend',`<div class="fission-progress" data-fission-progress><div class="fission-progress-head"><strong data-progress-stage>任务已排队</strong><span data-progress-percent>0%</span></div><div class="fission-progress-bar"><i data-progress-bar></i></div><div class="fission-progress-meta"><span data-progress-message>等待逐镜渲染</span><button data-cancel-job>取消任务</button></div></div>`);
+    box=container.querySelector('[data-fission-progress]');
+  }
+  const progress=Math.max(0,Math.min(100,Number(job.progress)||0));
+  const terminalLabel={complete:'裂变完成',degraded:'部分替换完成',fallback_only:'生成失败 · 已回退原片',error:'执行失败',cancelled:'已取消'}[job.status];
+  box.querySelector('[data-progress-stage]').textContent=terminalLabel||{queued:'等待执行',preparing:'检查原片',generating:'生成替换镜头',processing:'处理原片镜头',processed:'镜头已完成',composing:'拼接与质检',finished:'执行完成',cancelling:'正在取消',cancelled:'已取消',failed:'执行失败'}[job.stage]||'逐镜渲染中';
+  box.querySelector('[data-progress-percent]').textContent=`${progress.toFixed(1)}%`;
+  box.querySelector('[data-progress-bar]').style.width=`${progress}%`;
+  box.querySelector('[data-progress-message]').textContent=job.message||'';
+  return box;
+}
+async function executeFissionPlan(plan,container,statusEl=null){
+  // /api/fission/render removed; using /api/fission/plan/{id}/validate for plan validation.
+  if(statusEl)statusEl.textContent='正在校验计划...';
+  try{
+    const res=await fetch('/api/fission/plan/'+encodeURIComponent(plan.plan_id)+'/validate',{method:'POST'});
+    const data=await res.json();
+    if(!res.ok||data.status!=='ok')throw new Error(data.message||'计划校验失败');
+    if(data.validation_errors&&data.validation_errors.length){
+      if(statusEl)statusEl.textContent='校验失败：'+data.validation_errors.join('; ');
+      toast('计划校验失败：'+data.validation_errors.join('; '));
+      return;
+    }
+    if(statusEl)statusEl.textContent='计划校验通过。请在无限画布中使用单镜生成或批量生成。';
+    toast('计划校验通过（'+data.execution_estimate.shots+'镜头，'+data.pending_shots.length+'待生成）');
+  }catch(error){
+    if(statusEl)statusEl.textContent='校验失败';
+    toast('校验失败：'+error.message);
+  }
+}
+function buildShotDetailHtml(timeline){
+  if(!timeline||!timeline.length)return '';
+  const rows=timeline.slice(0,12).map(shot=>{
+    const op=shot.operation||'keep';
+    const badge=shot.needs_confirmation
+      ?'<span class="fission-shot-badge confirm">需确认</span>'
+      :op==='replace_material'?'<span class="fission-shot-badge replace">替换原料</span>'
+      :op==='replace_visual'?'<span class="fission-shot-badge replace">替换视觉</span>'
+      :op==='replace_hook'?'<span class="fission-shot-badge replace">替换钩子</span>'
+      :op==='insert_preroll'?'<span class="fission-shot-badge replace">新增前贴</span>'
+      :'<span class="fission-shot-badge keep">保留</span>';
+    const mm=picosparkModeBadge(shot);
+    const pp=shot.prompt_provider?`<span class="fission-shot-badge ${shot.prompt_provider==='gemini'?'multimodal':'confirm'}">${shot.prompt_provider==='gemini'?'Gemini提示词':'备用提示词'}</span>`:'';
+    const stateMap=(shot.source_state&&shot.target_state)?`<span class="fission-shot-state-map">${escapeHtml(shot.source_material||'')} ${escapeHtml(shot.source_state)}→${escapeHtml(shot.target_material||'')} ${escapeHtml(shot.target_state)}</span>`:'';
+    const ref=shot.reference_asset==='provided'?'<span class="fission-shot-state-map">参考图已提供</span>':'';
+    const conf=shot.material_confidence!=null?`<span class="fission-shot-state-map">置信度 ${Number(shot.material_confidence).toFixed(2)}</span>`:'';
+    return `<div class="fission-shot-detail-row">镜头${escapeHtml(String(shot.shot_id||''))} ${badge}${mm}${pp}${stateMap}${ref}${conf}</div>`;
+  }).join('');
+  return `<div class="fission-shot-detail">${rows}${timeline.length>12?'<small style="color:var(--muted)">…还有'+(timeline.length-12)+'个镜头</small>':''}</div>`;
+}
+function buildConfirmationHtml(plan){
+  // 收集所有需确认的唯一 shot_id
+  const pendingMap={};
+  for(const variant of (plan.variants||[])){
+    for(const shot of (variant.timeline||[])){
+      if(shot.needs_confirmation){
+        pendingMap[shot.shot_id]=shot;
+      }
+    }
+  }
+  const pendingShots=Object.values(pendingMap);
+  if(!pendingShots.length)return '';
+  const stateOptions=['unknown','raw','feeding','grinding','powder','liquid'].map(s=>
+    `<option value="${s}">${({unknown:'未知',raw:'raw 整粒',feeding:'feeding 倒入',grinding:'grinding 研磨',powder:'powder 粉末',liquid:'liquid 液态'})[s]}</option>`
+  ).join('');
+  const rows=pendingShots.map(shot=>{
+    const isUnknown=(shot.source_state||'unknown')==='unknown';
+    const stateSelect=isUnknown
+      ?`<select data-confirm-state="${shot.shot_id}">${stateOptions}</select>`
+      :`<input type="hidden" data-confirm-state="${shot.shot_id}" value="${escapeHtml(shot.source_state||'raw')}"><span class="fission-shot-state-map">${escapeHtml(shot.source_state||'raw')}</span>`;
+    return `<div class="fission-confirm-row" data-shot-id="${escapeHtml(String(shot.shot_id))}">
+      <div class="fission-confirm-info">
+        <strong>镜头 ${escapeHtml(String(shot.shot_id))}</strong>
+        <small>原因：${escapeHtml(shot.reason||'')}</small>
+        <small>识别源原料：${escapeHtml(shot.source_material||'未识别')} · 源状态：${escapeHtml(shot.source_state||'unknown')} · 置信度：${shot.material_confidence!=null?Number(shot.material_confidence).toFixed(2):'—'}</small>
+      </div>
+      <div class="fission-confirm-fields">
+        <input type="text" data-confirm-source="${shot.shot_id}" value="${escapeHtml(shot.source_material||'')}" placeholder="源原料（可修改）">
+        ${stateSelect}
+      </div>
+      <div class="fission-confirm-actions">
+        <label><input type="radio" name="action_${shot.shot_id}" value="replace" checked> 确认替换</label>
+        <label><input type="radio" name="action_${shot.shot_id}" value="keep"> 保留原片</label>
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="fission-confirm-area">
+    <div class="fission-confirm-head"><strong>待确认镜头（${pendingShots.length} 个）</strong><small>同一 shot_id 的决定将应用到所有版本。粉末态/液态缺图时请在上方上传相应参考图。</small></div>
+    ${rows}
+    <div class="fission-confirm-submit">
+      <button class="secondary" id="confirmAllKeepBtn">全部保留原片</button>
+      <button class="primary" id="confirmApplyBtn">应用人工确认</button>
+    </div>
+  </div>`;
+}
+
+async function applyConfirmations(planId,container,statusEl){
+  const confirmRows=container.querySelectorAll('.fission-confirm-row');
+  if(!confirmRows.length)return;
+  const decisions=[];
+  for(const row of confirmRows){
+    const shotId=row.getAttribute('data-shot-id');
+    const actionEl=row.querySelector(`input[name="action_${shotId}"]:checked`);
+    const action=actionEl?actionEl.value:'keep';
+    const stateEl=row.querySelector(`[data-confirm-state="${shotId}"]`);
+    const state=stateEl?stateEl.value:'';
+    const sourceEl=row.querySelector(`[data-confirm-source="${shotId}"]`);
+    const sourceMaterial=sourceEl?sourceEl.value:'';
+    decisions.push({shot_id:shotId,action,state,source_material:sourceMaterial});
+  }
+  const formData=new FormData();
+  formData.append('decisions',JSON.stringify(decisions));
+  if(wsRawRefFile)formData.append('raw_file',wsRawRefFile);
+  if(wsPowderRefFile)formData.append('powder_file',wsPowderRefFile);
+  if(wsLiquidRefFile)formData.append('liquid_file',wsLiquidRefFile);
+  const btn=document.getElementById('confirmApplyBtn');
+  if(btn){btn.disabled=true;btn.textContent='确认中…'}
+  try{
+    const res=await fetch(`/api/fission/plan/${planId}/confirmations`,{method:'POST',body:formData});
+    const data=await res.json();
+    if(!res.ok||data.status!=='ok')throw new Error(data.message||'确认失败');
+    wsCurrentPlan=data.plan;
+    showFissionPlan(container,data.plan,statusEl);
+    toast(data.message||'人工确认已应用');
+  }catch(error){toast('确认失败：'+error.message)}
+  finally{if(btn){btn.disabled=false;btn.textContent='应用人工确认'}}
+}
+
+function showFissionPlan(container,plan,statusEl=null){
+  wsCurrentPlan=plan;
+  const warnings=(plan.warnings||[]).map(item=>`<div class="fission-warning">⚠ ${escapeHtml(item)}</div>`).join('');
+  const materialProfile=plan.material_profile||null;
+  let materialHtml='';
+  if(materialProfile){
+    const notice=materialProfile.provider_notice?`<div class="fission-warning" style="border-color:#efb4b0;background:#fff0ef;color:#a12622">${escapeHtml(materialProfile.provider_notice)}</div>`:'';
+    const stateRefKeys=Object.keys(materialProfile.state_reference_images||{});
+    const refInfo=stateRefKeys.length?`已提供状态参考图：${stateRefKeys.map(k=>escapeHtml(k)).join('、')}`:'未提供状态参考图';
+    materialHtml=`<div style="border:1px solid #dcd7ff;border-radius:9px;padding:10px;margin-bottom:10px;background:#f8f6ff">
+      <strong style="font-size:12px">原料映射：${escapeHtml(materialProfile.source_material||'')} → ${escapeHtml(materialProfile.target_material||'')}</strong>
+      <small style="display:block;color:var(--muted);font-size:10px;margin-top:4px">图片提供方：请求 ${escapeHtml(materialProfile.requested_image_provider||'')}，实际 ${escapeHtml(materialProfile.actual_image_provider||'')} (${escapeHtml(materialProfile.actual_image_model||'')})</small>
+      <small style="display:block;color:var(--muted);font-size:10px;margin-top:2px">${escapeHtml(refInfo)}</small>
+    </div>${notice}`;
+  }
+  const variants=(plan.variants||[]).map(item=>{
+    const shotDetails=buildShotDetailHtml(item.timeline);
+    const confirmCount=(item.execution_counts?.needs_confirmation)||0;
+    const confirmInfo=confirmCount?` · 需确认 ${confirmCount} 镜`:'';
+    return `<div class="fission-plan-card"><strong>版本 ${item.variant_id} · ${escapeHtml(item.style)}</strong><p>逐镜生成 ${item.execution_counts?.generated_clips||0} · 原片复用 ${item.execution_counts?.reused_clips||0}${confirmInfo}</p>${operationSummary(item.operation_counts)}${shotDetails}</div>`;
+  }).join('');
+  const estimate=plan.execution_estimate||{};
+  const generatedClips=Number(estimate.generated_clips)||0;
+  const executionText=generatedClips?`预计调用视频模型 ${generatedClips} 次，复用原片 ${estimate.reused_clips||0} 个镜头。确认后后台逐镜生成、拼接并质检。`:`无需调用视频生成模型，将复用 ${estimate.reused_clips||0} 个原片镜头，通过本机 FFmpeg 完成混剪、拼接和质检。`;
+  const buttonText=generatedClips?`逐镜生成并合成 ${plan.count} 条`:`本机混剪并合成 ${plan.count} 条`;
+
+  // 检查待确认镜头
+  const confirmHtml=buildConfirmationHtml(plan);
+  const hasPending=!!confirmHtml;
+  const actionsHtml=hasPending
+    ?`<div class="fission-actions"><small class="fission-warning">请先完成 ${confirmHtml.match(/fission-confirm-row/g)?.length||0} 个镜头确认</small></div>`
+    :`<div class="fission-actions"><small>${escapeHtml(executionText)} 人物替换需先配置数字人口型服务。</small><button class="primary" data-render-plan>${buttonText}</button></div>`;
+
+  container.style.display='block';
+  container.innerHTML=`<div class="fission-result-head"><div><strong>${escapeHtml(plan.strategy_name)}执行计划</strong><small>${escapeHtml(plan.strategy_summary)}</small></div><span class="fission-badge">计划 ${escapeHtml(plan.plan_id.slice(0,8))}</span></div>${materialHtml}${warnings}<div class="fission-plan-grid">${variants}</div>${confirmHtml}${actionsHtml}`;
+
+  if(!hasPending){
+    container.querySelector('[data-render-plan]').onclick=()=>executeFissionPlan(plan,container,statusEl);
+  }else{
+    const confirmBtn=container.querySelector('#confirmApplyBtn');
+    if(confirmBtn)confirmBtn.onclick=()=>applyConfirmations(plan.plan_id,container,statusEl);
+    const allKeepBtn=container.querySelector('#confirmAllKeepBtn');
+    if(allKeepBtn)allKeepBtn.onclick=()=>{
+      const rows=container.querySelectorAll('.fission-confirm-row');
+      for(const row of rows){
+        const shotId=row.getAttribute('data-shot-id');
+        const keepRadio=row.querySelector(`input[name="action_${shotId}"][value="keep"]`);
+        if(keepRadio)keepRadio.checked=true;
+      }
+      applyConfirmations(plan.plan_id,container,statusEl);
+    };
+  }
+}
+
+var _buf=document.getElementById('btnUseFission');if(_buf)_buf.onclick=()=>{
+  if(!latestAnalysisData?.storyboard?.length||!importedVideoPath)return toast('本次拆解数据已失效，请重新拆解视频');
+  document.querySelector('.nav button[data-page="overview"]').click();
+  wsSetSourceSummary('已载入拆解引擎视频',`${latestAnalysisData.storyboard.length} 个真实分镜，可直接编排裂变计划`);
+  document.getElementById('wsResultStatus').textContent=`已沿用 ${latestAnalysisData.storyboard.length} 个分镜`;
+  document.getElementById('wsStrategy').focus();
+  toast('拆解结果已带入裂变工作台，无需再次拆解');
+};
+
+const wsStrategy=document.getElementById('wsStrategy');
+let wsRawRefFile=null;
+let wsPowderRefFile=null;
+let wsLiquidRefFile=null;
+let wsPowderRefAssetId='';
+let wsProviderStatus={picospark:{available:false},picospark_video:{available:false}};
+let wsCurrentPlan=null;
+let wsPendingDecisions={};
+
+function updateMaterialRefLabels(){
+  const target=document.getElementById('wsTargetMaterial').value||'目标原料';
+  const rawLbl=document.getElementById('wsRawRefLabel');
+  const powderLbl=document.getElementById('wsPowderRefLabel');
+  const liquidLbl=document.getElementById('wsLiquidRefLabel');
+  if(rawLbl)rawLbl.textContent=target+'主参考图';
+  if(powderLbl)powderLbl.textContent=target+'粉末态参考图（可选）';
+  if(liquidLbl)liquidLbl.textContent=target+'液态参考图（可选）';
+}
+
+async function loadProviderStatus(){
+  try{
+    const res=await fetch('/api/providers/status');const data=await res.json();
+    if(data.status==='ok'){wsProviderStatus=data;updateMaterialProviderNotice()}
+  }catch(error){/* 离线时忽略 */}
+}
+function updateMaterialProviderNotice(){
+  const box=document.getElementById('wsMaterialProviderNotice');
+  if(wsStrategy.value!=='material'){box.style.display='none';return}
+  const pico=wsProviderStatus.picospark||{};
+  if(!pico.available){
+    box.style.display='block';box.className='ws-material-provider warning';
+  }else{
+    box.style.display='block';box.className='ws-material-provider ok';
+    box.textContent='✓ PicoSpark 已配置';
+  }
+}
+function updateWsStrategyDesc(){
+  document.getElementById('wsStrategyDesc').textContent=strategyDescs[wsStrategy.value]||'';
+  document.getElementById('wsMaterialArea').style.display=wsStrategy.value==='material'?'block':'none';
+  updateMaterialProviderNotice();
+}
+wsStrategy.onchange=updateWsStrategyDesc;updateWsStrategyDesc();
+loadProviderStatus();
+
+document.getElementById('wsRawRefInput').addEventListener('change',event=>{
+  const file=event.target.files[0]||null;wsRawRefFile=file;
+  document.getElementById('wsRawRefStatus').textContent=file?`已选择：${file.name}`:'用于 raw/feeding/grinding 状态';
+  if(file)toast('已上传主参考图：'+file.name);
+});
+document.getElementById('wsPowderRefInput').addEventListener('change',event=>{
+  const file=event.target.files[0]||null;wsPowderRefFile=file;wsPowderRefAssetId='';
+  document.getElementById('wsPowderRefStatus').textContent=file?`已选择：${file.name}`:'缺失时可选"生成粉末参考图"';
+  if(file)toast('已上传粉末态参考图：'+file.name);
+});
+document.getElementById('wsLiquidRefInput').addEventListener('change',event=>{
+  const file=event.target.files[0]||null;wsLiquidRefFile=file;
+  document.getElementById('wsLiquidRefStatus').textContent=file?`已选择：${file.name}`:'用于 liquid 状态，缺失时液态镜头进入人工确认';
+  if(file)toast('已上传液态参考图：'+file.name);
+});
+document.getElementById('wsTargetMaterial').addEventListener('input',updateMaterialRefLabels);
+document.getElementById('wsGenPowderBtn').onclick=async()=>{
+  const btn=document.getElementById('wsGenPowderBtn');btn.disabled=true;btn.textContent='生成中…';
+  try{
+    const formData=new FormData();
+    const targetVal=document.getElementById('wsTargetMaterial').value||'';
+    if(!targetVal){toast('请先填写目标原料');return}
+    formData.append('source_material',document.getElementById('wsSourceMaterial').value||'');
+    formData.append('target_material',targetVal);
+    formData.append('target_state_label',targetVal+'粉末');
+    formData.append('requested_provider','picospark');
+    if(wsRawRefFile)formData.append('file',wsRawRefFile);
+    const res=await fetch('/api/material/generate_powder_reference',{method:'POST',body:formData});
+    const data=await res.json();
+    if(data.status==='ok'&&data.asset_id){
+      wsPowderRefAssetId=data.asset_id;
+      wsPowderRefFile=null;
+      const notice=data.provider_notice||'';
+      const promptProv=data.prompt_provider==='gemini'?'Gemini':'备用';
+      const imgProv=data.actual_provider||'';
+      const imgModel=data.actual_model||'';
+      const preview=data.image_url?`<a href="${escapeHtml(data.image_url)}" target="_blank">预览</a>`:'';
+      document.getElementById('wsPowderRefStatus').innerHTML=`提示词：${escapeHtml(promptProv)}；生图：${escapeHtml(imgProv)} ${escapeHtml(imgModel)} ${preview}`;
+      toast('粉末参考图已生成'+(notice?'（'+notice+'）':''));
+    }else{
+      toast('生成失败：'+(data.message||'未知错误'));
+    }
+  }catch(error){toast('生成失败：'+error.message)}
+  finally{btn.disabled=false;btn.textContent='🎨 生成粉末参考图'}
+};
+
+document.getElementById('wsGenerateBtn').onclick=async()=>{
+  const strategy=wsStrategy.value;
+  const model=document.getElementById('wsModel').value;
+  const batchCount=parseInt(document.getElementById('wsBatchCount').value,10);
+  const hasVideo=wsVideoFile!==null;
+  const hasUrl=wsVideoUrlValue.length>0;
+  if(!hasVideo&&!hasUrl&&!importedVideoPath){
+    return toast('请先通过本地上传、复制链接或千川库选择真实参考视频');
+  }
+  const btn=document.getElementById('wsGenerateBtn');
+  const status=document.getElementById('wsResultStatus');
+  const result=document.getElementById('wsFissionResult');
+  const empty=document.getElementById('wsResultEmpty');
+  btn.disabled=true;btn.textContent='准备参考视频…';
+  try{
+    if(importVideoPromise)await importVideoPromise;
+    if(!importedVideoPath)await importVideoSource(hasVideo?{file:wsVideoFile}:{url:wsVideoUrlValue});
+    let analyzeData=latestAnalysisVideoPath===importedVideoPath?latestAnalysisData:null;
+    if(!analyzeData?.storyboard?.length){
+      btn.textContent='拆解分镜中…';status.textContent='正在拆解参考视频';
+      const analyzeForm=new FormData();analyzeForm.append('video_path',importedVideoPath);
+      const analyzeRes=await fetch('/api/analyze',{method:'POST',body:analyzeForm});
+      analyzeData=await analyzeRes.json();
+      if(!analyzeRes.ok||analyzeData.status!=='ok')throw new Error(analyzeData.message||'拆解失败');
+      latestAnalysisData=analyzeData;latestAnalysisVideoPath=importedVideoPath;
+    }else status.textContent=`复用已有 ${analyzeData.storyboard.length} 个分镜`;
+    btn.textContent='编排裂变计划…';
+    let materialProfile=null;
+    if(strategy==='material'){
+      const targetVal=document.getElementById('wsTargetMaterial').value||'';
+      if(!targetVal){throw new Error('请填写目标原料')}
+      materialProfile={
+        source_material:document.getElementById('wsSourceMaterial').value||'',
+        target_material:targetVal,
+        requested_image_provider:'picospark',
+      };
+    }
+    const plan=await requestFissionPlan({
+      strategy,storyboard:analyzeData.storyboard,report:analyzeData.report,count:batchCount,model,
+      videoPath:importedVideoPath,productFile:wsProductFiles[0]||null,
+      productContext:wsProductFiles[0]?.name||'',options:fissionOptions(strategy),
+      materialProfile,
+      powderFile:wsPowderRefFile,
+      liquidFile:wsLiquidRefFile,
+      rawRefFile:wsRawRefFile,
+      powderAssetId:wsPowderRefAssetId,
+    });
+    empty.style.display='none';showFissionPlan(result,plan,status);
+    status.textContent=`计划已生成 · ${plan.count} 个版本`;
+    result.scrollIntoView({behavior:'smooth',block:'start'});
+    toast(`计划完成：${analyzeData.storyboard.length}个镜头，${plan.count}个版本`);
+  }catch(error){empty.style.display='none';result.style.display='block';result.innerHTML=`<div class="fission-warning">${escapeHtml(error.message)}</div>`;status.textContent='裂变计划创建失败';toast('出错：'+error.message)}
+  finally{btn.disabled=false;btn.textContent='🧩 生成裂变计划'}
+};
+
+// ====== 项目管理：团队工作流 ======
+let pmCurrentTab='workflows';
+let pmSelectedWorkflow=null;
+let pmCurrentRunId=null;
+let pmRunPollTimer=null;
+let pmWfStatusFilter='published';
+
+window.loadProjectManagementPage=async function(){
+  pmSwitchTab('workflows');
+};
+
+function pmSwitchTab(tab){
+  pmCurrentTab=tab;
+  if(pmRunPollTimer){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; }
+  pmCurrentRunId=null;
+  var btnW=document.getElementById('pmTabWorkflows');
+  var btnR=document.getElementById('pmTabRuns');
+  if(tab==='workflows'){
+    btnW.style.borderBottomColor='var(--purple)'; btnW.style.color='var(--text)'; btnW.style.background='var(--soft)';
+    btnR.style.borderBottomColor='transparent'; btnR.style.color='var(--muted)'; btnR.style.background='transparent';
+    pmRenderWfFilterBar();
+    pmLoadWorkflows();
+  } else {
+    btnR.style.borderBottomColor='var(--purple)'; btnR.style.color='var(--text)'; btnR.style.background='var(--soft)';
+    btnW.style.borderBottomColor='transparent'; btnW.style.color='var(--muted)'; btnW.style.background='transparent';
+    pmLoadRuns();
+  }
+}
+document.getElementById('pmTabWorkflows')?.addEventListener('click',()=>pmSwitchTab('workflows'));
+document.getElementById('pmTabRuns')?.addEventListener('click',()=>pmSwitchTab('runs'));
+
+function pmRenderWfFilterBar(){
+  var el=document.getElementById('pmTabContent'); if(!el) return;
+  el.innerHTML='<div style="display:flex;gap:8px;margin-bottom:14px">'+
+    '<button class="pm-filter-btn'+(pmWfStatusFilter==='published'?' active':'')+'" onclick="pmSetWfFilter(\'published\')">可用</button>'+
+    '<button class="pm-filter-btn'+(pmWfStatusFilter==='disabled'?' active':'')+'" onclick="pmSetWfFilter(\'disabled\')">已停用</button>'+
+    '<button class="pm-filter-btn'+(pmWfStatusFilter==='archived'?' active':'')+'" onclick="pmSetWfFilter(\'archived\')">已归档</button>'+
+    '</div><div id="pmWfListContainer"></div>';
+}
+
+function pmSetWfFilter(f){
+  pmWfStatusFilter=f;
+  pmRenderWfFilterBar();
+  pmLoadWorkflows();
+}
+
+// --- 团队工作流列表 ---
+async function pmLoadWorkflows(){
+  var container=document.getElementById('pmWfListContainer');
+  var el=container||document.getElementById('pmTabContent'); if(!el) return;
+  // 骨架屏（与新卡片结构一致：标题栏 + 4:3预览 + 信息区）
+  var skel='<div class="wf-grid">';
+  for(var i=0;i<6;i++) skel+='<div class="wf-skeleton"><div class="wf-header"><div style="height:14px;width:70%;background:#f0f0f4;border-radius:4px"></div></div><div class="wf-preview"></div><div class="wf-body"><div style="height:12px;width:90%"></div><div style="height:12px;width:60%"></div><div style="height:20px;width:100%;margin-top:4px"></div></div></div>';
+  skel+='</div>';
+  el.innerHTML=skel;
+  try{
+    var url='/api/workflows?status='+encodeURIComponent(pmWfStatusFilter);
+    var r=await fetch(url).then(r=>r.json());
+    var wfs=(r&&r.workflows)||[];
+    if(!wfs.length){
+      var emptyMsgs={'published':'暂无团队工作流<br><span style="font-size:12px">请从无限画布发布工作流</span>','disabled':'暂无已停用的工作流','archived':'暂无已归档的工作流'};
+      el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">'+(emptyMsgs[pmWfStatusFilter]||'暂无工作流')+'</div>';
+      return;
+    }
+    el.innerHTML='<div class="wf-grid">'+wfs.map(function(w){ return _renderWfCard(w); }).join('')+'</div>';
+  }catch(e){ el.innerHTML='<div style="color:#e74c3c;padding:20px;font-size:13px">加载失败：'+e.message+'</div>'; }
+}
+
+function _wfPreviewHTML(w){
+  // 1. 有成片视频 → 视频封面
+  if(w.preview_video_url){
+    return '<video src="'+w.preview_video_url+'" preload="metadata" muted></video><div class="wf-play-icon">▶</div>';
+  }
+  // 2. 有生成图片 → 图片
+  if(w.preview_image_url){
+    return '<img src="'+w.preview_image_url+'" loading="lazy" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'"><div style="display:none;width:100%;height:100%;align-items:center;justify-content:center;color:#a0a3c8;font-size:12px">预览不可用</div>';
+  }
+  // 3. 流程缩略图（3-5个方块+连线）
+  var nodes=(w.node_types||[]).slice(0,5);
+  var flowHTML='<div class="wf-preview-flow">';
+  for(var i=0;i<nodes.length;i++){
+    if(i>0) flowHTML+='<div class="wf-flow-line"></div>';
+    var label={video_source:'视频',image_ref:'图片',analyze:'拆解',strategy:'策略',confirm:'确认',task:'任务',result:'成片',shot:'镜头',compose:'合成',editing_workbench:'工作台'}[nodes[i]]||nodes[i]||'';
+    flowHTML+='<div class="wf-flow-block">'+label+'</div>';
+  }
+  if(!nodes.length) flowHTML+='<div style="color:#a0a3c8;font-size:12px">暂无流程</div>';
+  flowHTML+='</div>';
+  return flowHTML;
+}
+
+function _wfInputs(w){
+  var types=(w.node_types||[]);
+  var inputs=[];
+  if(types.indexOf('video_source')>=0) inputs.push('参考视频');
+  if(types.indexOf('image_ref')>=0) inputs.push('产品图');
+  if(types.indexOf('confirm')>=0) inputs.push('人工确认');
+  return inputs.length?'输入：'+inputs.join('、'):'输入：暂无';
+}
+
+function _wfOutputs(w){
+  var types=(w.node_types||[]);
+  var outputs=[];
+  if(types.indexOf('shot')>=0||types.indexOf('editing_workbench')>=0) outputs.push('分镜视频');
+  if(types.indexOf('compose')>=0||types.indexOf('result')>=0||types.indexOf('editing_workbench')>=0) outputs.push('完整成片');
+  if(types.indexOf('analyze')>=0) outputs.push('拆解报告');
+  return outputs.length?'输出：'+outputs.join('、'):'输出：暂无';
+}
+
+function _renderWfCard(w){
+  var preview=_wfPreviewHTML(w);
+  var status='已发布';
+  var statusClass='published';
+  if(w.status==='draft'){ status='草稿'; statusClass='draft'; }
+  else if(w.status==='disabled'){ status='已停用'; statusClass='disabled'; }
+  else if(w.status==='archived'){ status='已归档'; statusClass='archived'; }
+  else if(w.update_available){ status='更新可用'; statusClass='published'; }
+  var mode=w.workflow_mode==='automation'?'自动执行':(w.workflow_mode==='manual'?'包含人工步骤':'自动执行');
+  var ts=w.published_at?new Date(w.published_at*1000).toLocaleDateString('zh-CN','{year}numeric}-{month}2-digit}-{day}2-digit}'):'';
+  var ts2=w.published_at?new Date(w.published_at*1000).toLocaleDateString('zh-CN'):'';
+  var desc=w.description||'暂无工作流说明';
+  var inputs=_wfInputs(w);
+  var outputs=_wfOutputs(w);
+  var nodeCount=w.node_count||(w.node_types||[]).length||0;
+  // 管理菜单：仅当有任意权限时显示 ⋯ 按钮
+  var perms=w.permissions||{};
+  var hasAnyPerm=perms.can_edit||perms.can_disable||perms.can_restore||perms.can_archive||perms.can_delete;
+  var menuBtn='';
+  if(hasAnyPerm){
+    var menuId='wfmenu_'+w.workflow_id;
+    var menuHTML='<div class="wf-menu" id="'+menuId+'" style="display:none">';
+    if(perms.can_edit) menuHTML+='<div class="wf-menu-item" onclick="event.stopPropagation();pmShowWorkflowDetail(\''+w.workflow_id+'\')">编辑</div>';
+    if(perms.can_disable) menuHTML+='<div class="wf-menu-item" onclick="event.stopPropagation();pmToggleWorkflow(\''+w.workflow_id+'\')">'+(w.status==='active'?'禁用':'启用')+'</div>';
+    if(perms.can_archive) menuHTML+='<div class="wf-menu-item" onclick="event.stopPropagation();pmArchiveWorkflow(\''+w.workflow_id+'\')">归档</div>';
+    if(perms.can_delete) menuHTML+='<div class="wf-menu-item" onclick="event.stopPropagation();pmDeleteWorkflow(\''+w.workflow_id+'\')">删除</div>';
+    if(perms.can_restore) menuHTML+='<div class="wf-menu-item" onclick="event.stopPropagation();pmRestoreWorkflow(\''+w.workflow_id+'\')">恢复</div>';
+    menuHTML+='</div>';
+    menuBtn='<div style="position:relative"><button class="wf-more-btn" onclick="event.stopPropagation();pmToggleWfMenu(\''+w.workflow_id+'\')">⋯</button>'+menuHTML+'</div>';
+  }
+  var html='<div class="wf-card" onclick="pmShowWorkflowDetail(\''+w.workflow_id+'\')">'+
+    '<div class="wf-header">'+
+      '<div class="wf-title">'+(w.name||'未命名工作流')+'</div>'+
+      menuBtn+
+    '</div>'+
+    '<div class="wf-preview">'+
+      preview+'<div class="wf-status-badge '+statusClass+'">'+status+'</div>'+
+    '</div>'+
+    '<div class="wf-body">'+
+      '<div class="wf-desc" title="'+desc+'">'+desc+'</div>'+
+      '<div class="wf-io">'+
+        '<div class="wf-io-row"><span class="wf-io-label">输入</span><span class="wf-io-val" title="'+inputs+'">'+inputs+'</span></div>'+
+        '<div class="wf-io-row"><span class="wf-io-label">输出</span><span class="wf-io-val" title="'+outputs+'">'+outputs+'</span></div>'+
+      '</div>'+
+      '<div class="wf-meta">'+
+        '<span class="wf-meta-item">'+nodeCount+'步</span>'+
+        '<span class="wf-meta-item">·</span>'+
+        '<span class="wf-meta-item">'+mode+'</span>'+
+        (w.version?'<span class="wf-meta-item">·</span><span class="wf-meta-item">v'+w.version+'</span>':'')+
+      '</div>'+
+    '</div>'+
+    '<div class="wf-foot">'+
+      '<button class="wf-btn-detail" onclick="event.stopPropagation();pmShowWorkflowDetail(\''+w.workflow_id+'\')">查看详情</button>'+
+      '<button class="wf-btn-start" onclick="event.stopPropagation();pmCreateRun(\''+w.workflow_id+'\')"'+(w.status==='disabled'||w.status==='archived'?' disabled style="opacity:.5;cursor:not-allowed"':'')+'>开始制作</button>'+
+    '</div>'+
+  '</div>';
+  return html;
+}
+
+// --- 工作流管理操作 ---
+function pmToggleWfMenu(wid){
+  var menu=document.getElementById('wfmenu_'+wid);
+  if(!menu) return;
+  var isOpen=menu.style.display!=='none';
+  document.querySelectorAll('.wf-more-menu').forEach(function(m){ m.style.display='none'; });
+  if(!isOpen){ menu.style.display='block'; }
+}
+
+document.addEventListener('click',function(e){
+  if(!e.target.closest('.wf-more-btn')&&!e.target.closest('.wf-more-menu')){
+    document.querySelectorAll('.wf-more-menu').forEach(function(m){ m.style.display='none'; });
+  }
+});
+
+async function pmEditWf(wid){
+  var r=await fetch('/api/workflows/'+wid).then(r=>r.json());
+  if(!r||r.status!=='ok'){ alert('加载失败'); return; }
+  var w=r.workflow;
+  var name=prompt('工作流名称',w.name||'');
+  if(name===null) return;
+  var desc=prompt('工作流说明',w.description||'');
+  if(desc===null) return;
+  var body=JSON.stringify({name:name,description:desc});
+  var resp=await fetch('/api/workflows/'+wid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:body}).then(r=>r.json());
+  if(resp&&resp.status==='ok'){ pmLoadWorkflows(); }
+  else{ alert('修改失败：'+((resp&&resp.message)||'')); }
+}
+
+async function pmPatchWf(wid,newStatus){
+  var actionLabels={'disabled':'停用','published':'恢复','archived':'归档'};
+  var label=actionLabels[newStatus]||newStatus;
+  if(!confirm('确认'+label+'该工作流？')) return;
+  var body=JSON.stringify({status:newStatus});
+  var resp=await fetch('/api/workflows/'+wid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:body}).then(r=>r.json());
+  if(resp&&resp.status==='ok'){ pmLoadWorkflows(); }
+  else{ alert('操作失败：'+((resp&&resp.message)||'')); }
+}
+
+async function pmDeleteWf(wid){
+  var msg='将永久删除该工作流的全部历史版本，但不会删除历史运行记录和已经生成的素材。此操作不可恢复。';
+  if(!confirm(msg)) return;
+  if(!confirm('再次确认：永久删除此工作流系列？')) return;
+  var resp=await fetch('/api/workflows/'+wid,{method:'DELETE'}).then(r=>r.json());
+  if(resp&&resp.status==='ok'){
+    alert('已删除'+resp.deleted_versions+'个版本，保留'+resp.preserved_runs+'条运行记录。');
+    pmLoadWorkflows();
+  }
+  else if(resp&&resp.status==='conflict'){ alert('存在正在运行的运行任务，不能删除。'); }
+  else if(resp&&resp.status==='forbidden'){ alert('无权删除此工作流（仅管理员可操作）。'); }
+  else{ alert('删除失败：'+((resp&&resp.message)||'')); }
+}
+
+// --- 工作流详情 ---
+async function pmShowWorkflowDetail(wid){
+  var el=document.getElementById('pmTabContent'); if(!el) return;
+  el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">正在加载…</div>';
+  try{
+    var r=await fetch('/api/workflows/'+wid).then(r=>r.json());
+    if(!r||r.status!=='ok'){ el.innerHTML='<div style="color:#e74c3c;padding:20px">加载失败</div>'; return; }
+    var w=r.workflow;
+    var snap=w.immutable_snapshot||{};
+    var steps=snap.step_labels||[];
+    var mode=w.workflow_mode==='automation'?'自动化':'手动';
+    var ts=w.published_at?new Date(w.published_at*1000).toLocaleString('zh-CN'):'';
+    var html='<div>'+
+      '<div style="margin-bottom:16px"><button class="cv-tb-btn" onclick="pmSwitchTab(\'workflows\')">← 返回列表</button></div>'+
+      '<div style="background:var(--surface);border-radius:14px;padding:20px;margin-bottom:20px;box-shadow:var(--shadow)">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center">'+
+          '<h3 style="margin:0;font-size:18px">'+(w.name||'未命名工作流')+'</h3>'+
+          '<span class="tag" style="color:'+(w.workflow_mode==='automation'?'var(--green)':'var(--purple)')+';background:'+(w.workflow_mode==='automation'?'#e8f5ed':'#f1efff')+'">'+mode+' v'+(w.version||1)+'</span>'+
+        '</div>'+
+        (w.description?'<p style="color:var(--muted);margin:8px 0 0;font-size:13px">'+w.description+'</p>':'')+
+        '<div style="margin-top:10px;font-size:12px;color:var(--muted)">作者：'+(w.author||'—')+' · 发布：'+ts+'</div>'+
+      '</div>';
+
+    // 流程步骤卡片
+    html+='<div style="background:var(--surface);border-radius:14px;padding:20px;margin-bottom:20px;box-shadow:var(--shadow)">'+
+      '<h4 style="margin:0 0 14px;font-size:15px">流程步骤</h4>'+
+      '<div style="display:flex;flex-wrap:wrap;gap:12px">';
+    if(steps.length){
+      steps.forEach(function(s,i){
+        html+='<div style="flex:1;min-width:180px;max-width:260px;background:var(--soft);border-radius:10px;padding:14px;position:relative">'+
+          '<div style="position:absolute;top:-8px;left:14px;background:var(--purple);color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:bold">'+(i+1)+'</div>'+
+          '<div style="margin-top:8px"><strong style="font-size:13px">'+s.label+'</strong></div>'+
+          '<div style="font-size:11px;color:var(--muted);margin-top:4px">'+(s.description||'')+'</div>'+
+          '</div>';
+      });
+    } else { html+='<div style="color:var(--muted);font-size:13px">无步骤数据</div>'; }
+    html+='</div></div>';
+
+    // 创建任务按钮
+    html+='<div style="background:var(--surface);border-radius:14px;padding:20px;box-shadow:var(--shadow)">'+
+      '<h4 style="margin:0 0 14px;font-size:15px">创建运行任务</h4>'+
+      '<div style="font-size:12px;color:var(--muted);margin-bottom:12px">点击创建后，将在项目管理页面内完成全部步骤，不跳转无限画布。</div>'+
+      '<button class="primary" onclick="pmCreateRun(\''+wid+'\')">创建任务</button>'+
+      '</div>';
+
+    html+='</div>';
+    el.innerHTML=html;
+  }catch(e){ el.innerHTML='<div style="color:#e74c3c;padding:20px;font-size:13px">加载失败：'+e.message+'</div>'; }
+}
+
+// --- 创建运行 ---
+async function pmCreateRun(wid){
+  var el=document.getElementById('pmTabContent'); if(!el) return;
+  el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">正在创建…</div>';
+  try{
+    var r=await fetch('/api/workflows/'+wid+'/runs',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'&&r.run){ pmShowRunDetail(r.run.run_id); }
+    else { el.innerHTML='<div style="color:#e74c3c;padding:20px">创建失败：'+(r&&r.message||'')+'</div>'; }
+  }catch(e){ el.innerHTML='<div style="color:#e74c3c;padding:20px">创建失败：'+e.message+'</div>'; }
+}
+
+// --- 运行详情 ---
+async function pmShowRunDetail(rid){
+  pmCurrentRunId=rid;
+  if(pmRunPollTimer){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; }
+  var el=document.getElementById('pmTabContent'); if(!el) return;
+  el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">正在加载…</div>';
+  await pmRenderRunDetail(rid);
+  // 如果运行还在进行中，轮询
+  pmRunPollTimer=setInterval(async function(){
+    if(!pmCurrentRunId||pmCurrentRunId!==rid){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; return; }
+    await pmRenderRunDetail(rid,true);
+  },3000);
+}
+
+async function pmRenderRunDetail(rid,silent){
+  var el=document.getElementById('pmTabContent'); if(!el) return;
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid).then(r=>r.json());
+    if(!r||r.status!=='ok'){ if(!silent) el.innerHTML='<div style="color:#e74c3c;padding:20px">加载失败</div>'; return; }
+    var run=r.run;
+    var steps=run.step_states||[];
+    var statusColors={pending:'#9ea2c4',ready:'#f0c674',running:'#7ee3b8',success:'#7ee3b8',failed:'#ff6b6b'};
+    var statusLabels={pending:'等待',ready:'待执行',running:'执行中',success:'成功',failed:'失败'};
+
+    var html='<div>'+
+      '<div style="margin-bottom:16px"><button class="cv-tb-btn" onclick="pmSwitchTab(\'runs\')">← 返回运行记录</button></div>'+
+      '<div style="background:var(--surface);border-radius:14px;padding:20px;margin-bottom:20px;box-shadow:var(--shadow)">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center">'+
+          '<h3 style="margin:0;font-size:18px">运行 #'+rid.slice(0,8)+'</h3>'+
+          '<span class="tag" style="color:'+(statusColors[run.status]||'#9ea2c4')+';background:var(--soft)">'+(statusLabels[run.status]||run.status)+'</span>'+
+        '</div>'+
+        '<div style="margin-top:8px;font-size:12px;color:var(--muted)">创建：'+(run.created_at?new Date(run.created_at*1000).toLocaleString('zh-CN'):'')+'</div>'+
+      '</div>';
+
+    // 启动/执行按钮
+    if(run.status==='created'){
+      html+='<div style="margin-bottom:16px;text-align:center"><button class="primary" style="font-size:14px;padding:10px 28px" onclick="pmStartRun(\''+rid+'\')">'+(run.workflow_mode==='automation'?'一键生成':'开始执行')+'</button></div>';
+    }
+
+    // 步骤卡片
+    html+='<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px">';
+    steps.forEach(function(s,i){
+      var sc=statusColors[s.status]||'#9ea2c4';
+      var sl=statusLabels[s.status]||s.status;
+      // 已上传的输入素材
+      var inputHtml='';
+      var matchedInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id; });
+      if(matchedInputs.length){
+        inputHtml='<div style="margin-top:6px;font-size:11px;color:var(--green)">已上传 '+matchedInputs.length+' 个文件</div>';
+        matchedInputs.forEach(function(inp){
+          var preview='';
+          if(s.node_type==='video_source'&&inp.url){ preview='<video src="'+inp.url+'" preload="metadata" style="width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:4px;background:#000"></video>'; }
+          else if(s.node_type==='image_ref'&&inp.url){ preview='<div style="width:100%;height:80px;background-image:url(\''+inp.url+'\');background-size:cover;border-radius:6px;margin-top:4px"></div>'; }
+          inputHtml+='<div style="margin-top:4px;padding:6px;background:var(--soft);border-radius:6px">'+preview+
+            '<div style="font-size:10px;color:var(--muted);margin-top:2px">'+(inp.filename||'')+'</div></div>';
+        });
+      }
+      // 上传入口：video_source / image_ref 步骤在未完成时显示
+      var uploadHtml='';
+      if((s.node_type==='video_source'||s.node_type==='image_ref')&&s.status!=='completed'){
+        var isVideo=s.node_type==='video_source';
+        var accept=isVideo?'video/*':'image/*';
+        var label=isVideo?'选择参考视频':'选择产品图片';
+        uploadHtml='<div style="margin-top:8px">'+
+          '<input type="file" accept="'+accept+'" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\')">'+
+          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">上传 '+label+'</button>'+
+          '</div>';
+      }
+      var stepHtml='<div style="flex:1;min-width:200px;max-width:280px;background:var(--surface);border-radius:12px;padding:16px;box-shadow:var(--shadow);border-left:3px solid '+sc+'">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center">'+
+          '<strong style="font-size:13px">'+(i+1)+'. '+s.label+'</strong>'+
+          '<span style="font-size:11px;color:'+sc+'">'+sl+'</span>'+
+        '</div>'+
+        (s.description?'<div style="font-size:11px;color:var(--muted);margin-top:4px">'+s.description+'</div>':'')+
+        inputHtml+
+        uploadHtml+
+        (s.result_count?'<div style="font-size:11px;color:var(--green);margin-top:4px">'+s.result_count+' 个结果</div>':'')+
+        (s.error?'<div style="font-size:11px;color:#ff6b6b;margin-top:4px">'+s.error+'</div>':'')+
+        (s.status==='failed'?'<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">重试</button></div>':'')+
+        (s.status==='ready'&&run.status!=='running'&&run.status!=='completed'?'<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="pmExecuteStep(\''+rid+'\',\''+s.step_id+'\')">执行</button></div>':'')+
+        '</div>';
+      html+=stepHtml;
+    });html+='</div>';
+
+    // 结果区域
+    if(run.output_assets&&run.output_assets.length){
+      html+='<div style="background:var(--surface);border-radius:14px;padding:20px;box-shadow:var(--shadow)">'+
+        '<h4 style="margin:0 0 14px;font-size:15px">运行结果</h4>'+
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">';
+      run.output_assets.forEach(function(a){
+        var mediaHtml='';
+        if(a.kind==='video'&&a.url){ mediaHtml='<video src="'+a.url+'" controls preload="metadata" style="width:100%;height:120px;object-fit:cover;border-radius:8px;background:#000"></video>'; }
+        else if(a.kind==='image'&&a.url){ mediaHtml='<div style="width:100%;height:120px;background-image:url(\''+a.url+'\');background-size:cover;border-radius:8px"></div>'; }
+        html+='<div>'+mediaHtml+'<div style="font-size:11px;color:var(--muted);margin-top:4px">'+(a.material_type||'')+'</div></div>';
+      });
+      html+='</div></div>';
+    }
+
+    // 停止轮询
+    if(run.status==='completed'||run.status==='failed'){
+      if(pmRunPollTimer){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; }
+    }
+
+    el.innerHTML=html;
+  }catch(e){ if(!silent) el.innerHTML='<div style="color:#e74c3c;padding:20px">加载失败：'+e.message+'</div>'; }
+}
+
+async function pmStartRun(rid){
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid+'/start',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ pmRenderRunDetail(rid); }
+    else { toast((r&&r.message)||'启动失败'); }
+  }catch(e){ toast('启动失败：'+e.message); }
+}
+async function pmExecuteStep(rid,stepId){
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid+'/steps/'+stepId+'/execute',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ pmRenderRunDetail(rid); }
+    else { toast((r&&r.message)||'执行失败'); }
+  }catch(e){ toast('执行失败：'+e.message); }
+}
+async function pmRetryStep(rid,stepId){
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid+'/steps/'+stepId+'/retry',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ pmRenderRunDetail(rid); }
+    else { toast((r&&r.message)||'重试失败'); }
+  }catch(e){ toast('重试失败：'+e.message); }
+}
+async function pmUploadInput(rid,stepId){
+  var inp=document.getElementById('pmUpload_'+stepId);
+  if(!inp||!inp.files||!inp.files[0]){ return; }
+  var f=inp.files[0];
+  var fd=new FormData();
+  fd.append('file',f);
+  fd.append('step_id',stepId);
+  try{
+    toast('正在上传：'+f.name);
+    var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
+    if(r&&r.status==='ok'){ toast('上传成功：'+f.name); pmRenderRunDetail(rid); }
+    else { toast((r&&r.message)||'上传失败'); }
+  }catch(e){ toast('上传失败：'+e.message); }
+  inp.value='';
+}
+
+// --- 我的运行记录 ---
+async function pmLoadRuns(){
+  var el=document.getElementById('pmTabContent'); if(!el) return;
+  el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">正在加载…</div>';
+  try{
+    var r=await fetch('/api/workflows/runs').then(r=>r.json());
+    var runs=(r&&r.runs)||[];
+    if(!runs.length){ el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">暂无运行记录</div>'; return; }
+    var statusColors={created:'#9ea2c4',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b'};
+    var statusLabels={created:'待启动',running:'执行中',completed:'已完成',failed:'失败'};
+    el.innerHTML='<div class="grid-2">'+runs.map(run=>{
+      var ts=run.created_at?new Date(run.created_at*1000).toLocaleString('zh-CN'):'';
+      return '<div class="task-item" style="cursor:pointer" onclick="pmShowRunDetail(\''+run.run_id+'\')">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center">'+
+        '<strong>运行 #'+run.run_id.slice(0,8)+'</strong>'+
+        '<span class="tag" style="color:'+(statusColors[run.status]||'#9ea2c4')+';background:var(--soft)">'+(statusLabels[run.status]||run.status)+'</span>'+
+        '</div>'+
+        '<small>'+ts+' · v'+(run.workflow_version||1)+'</small>'+
+        '</div>';
+    }).join('')+'</div>';
+  }catch(e){ el.innerHTML='<div style="color:#e74c3c;padding:20px;font-size:13px">加载失败：'+e.message+'</div>'; }
+}
+
+
+// ====== 素材库：文件管理器风格 ======
+let assetFilter='all';
+let allAssets=[];
+let feCurrentFolder='all';
+let feSearchTerm='';
+let feViewMode='grid';
+
+const FE_TYPE_LABELS={uploaded_image:'上传图片',uploaded_video:'上传视频',source_clip:'原片切割',generated_image:'生成图片',generated_shot_video:'生成分镜',composition:'完整成片',shot_video:'分镜视频'};
+const FE_TYPE_ICONS={uploaded_image:'🖼',uploaded_video:'🎬',source_clip:'✂',generated_image:'🎨',generated_shot_video:'🎞',composition:'📹',shot_video:'🎬'};
+
+// filter
+document.querySelectorAll('.page[data-page=assets] .aux-filter').forEach(btn=>{
+  btn.onclick=()=>{
+    btn.parentElement.querySelectorAll('.aux-filter').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    assetFilter=btn.dataset.assetfilter||'all';
+    feCurrentFolder='all';
+    renderAssetsList();
+  };
+});
+
+window.loadAssetsPage=async function(){
+  const el=document.getElementById('assetList'); if(!el) return;
+  el.innerHTML='<div class="fe-empty">正在加载…</div>';
+  try{
+    const r=await fetch('/api/canvas/assets').then(r=>r.json());
+    allAssets=(r&&r.assets)||[];
+    renderAssetsList();
+  }catch(e){ el.innerHTML='<div class="fe-empty" style="color:#e74c3c">加载失败：'+e.message+'</div>'; }
+};
+
+function feGetFiltered(){
+  let filtered=allAssets;
+  if(assetFilter!=='all'){
+    filtered=filtered.filter(a=>a.material_type===assetFilter);
+  }
+  return filtered;
+}
+
+function feBuildTree(){
+  const filtered=feGetFiltered();
+  const projects={};
+  filtered.forEach(a=>{
+    const pid=a.project_id||'uncategorized';
+    const pname=a.project_name||pid;
+    if(!projects[pid]) projects[pid]={name:pname,items:[],types:{},created_at:a.project_created_at||0};
+    projects[pid].items.push(a);
+    const mt=a.material_type||'other';
+    if(!projects[pid].types[mt]) projects[pid].types[mt]=0;
+    projects[pid].types[mt]++;
+  });
+  return projects;
+}
+
+function feRenderSidebar(){
+  const sidebar=document.getElementById('feSidebar');
+  if(!sidebar) return;
+  const tree=feBuildTree();
+  let html='<div class="fe-sidebar-head">画布项目</div>';
+  // All
+  const totalCount=feGetFiltered().length;
+  html+='<div class="fe-folder'+(feCurrentFolder==='all'?' active':'')+'" onclick="feNavigate(\'all\')"><span class="fe-folder-icon">📁</span>全部素材<span class="fe-folder-count">('+totalCount+')</span></div>';
+  // Projects (sorted by created_at descending — newest first)
+  const pids=Object.keys(tree).sort((a,b)=>(tree[b].created_at||0)-(tree[a].created_at||0));
+  pids.forEach(pid=>{
+    const p=tree[pid];
+    const isCurrent=feCurrentFolder==='project:'+pid;
+    const isExpanded=feCurrentFolder==='project:'+pid||feCurrentFolder.startsWith('type:'+pid+':');
+    html+='<div class="fe-folder'+(isCurrent?' active':'')+'" onclick="feNavigate(\'project:'+pid+'\')"><span class="fe-folder-icon">📁</span>'+feEscape(p.name)+'<span class="fe-folder-count">('+p.items.length+')</span></div>';
+    // Subfolders by type
+    if(isExpanded){
+      Object.keys(p.types).forEach(mt=>{
+        const isSub=feCurrentFolder==='type:'+pid+':'+mt;
+        html+='<div class="fe-folder fe-subfolder'+(isSub?' active':'')+'" onclick="feNavigate(\'type:'+pid+':'+mt+'\')"><span class="fe-folder-icon">'+(FE_TYPE_ICONS[mt]||'📄')+'</span>'+FE_TYPE_LABELS[mt]+'<span class="fe-folder-count">('+p.types[mt]+')</span></div>';
+      });
+    }
+  });
+  sidebar.innerHTML=html;
+}
+
+function feRenderBreadcrumb(){
+  const bc=document.getElementById('feBreadcrumb');
+  if(!bc) return;
+  let html='<span onclick="feNavigate(\'all\')">素材库</span>';
+  if(feCurrentFolder==='all'){ html='<span class="current">全部素材</span>'; }
+  else {
+    html='<span onclick="feNavigate(\'all\')">素材库</span><span class="fe-sep">›</span>';
+    if(feCurrentFolder.startsWith('project:')){
+      const pid=feCurrentFolder.substring(8);
+      const a=allAssets.find(x=>x.project_id===pid);
+      html+='<span class="current">'+feEscape((a&&a.project_name)||pid)+'</span>';
+    } else if(feCurrentFolder.startsWith('type:')){
+      const parts=feCurrentFolder.split(':');
+      const pid=parts[1]; const mt=parts[2];
+      const a=allAssets.find(x=>x.project_id===pid);
+      html+='<span onclick="feNavigate(\'project:'+pid+'\')">'+feEscape((a&&a.project_name)||pid)+'</span><span class="fe-sep">›</span>';
+      html+='<span class="current">'+FE_TYPE_LABELS[mt]+'</span>';
+    }
+  }
+  bc.innerHTML=html;
+}
+
+function feGetCurrentItems(){
+  let items=feGetFiltered();
+  if(feCurrentFolder.startsWith('project:')){
+    const pid=feCurrentFolder.substring(8);
+    items=items.filter(a=>(a.project_id||'uncategorized')===pid);
+  } else if(feCurrentFolder.startsWith('type:')){
+    const parts=feCurrentFolder.split(':');
+    const pid=parts[1]; const mt=parts[2];
+    items=items.filter(a=>(a.project_id||'uncategorized')===pid && a.material_type===mt);
+  }
+  if(feSearchTerm){
+    const term=feSearchTerm.toLowerCase();
+    items=items.filter(a=>{
+      const name=(a.name||a.asset_id||'').toLowerCase();
+      return name.includes(term);
+    });
+  }
+  return items;
+}
+
+function renderAssetsList(){
+  feRenderSidebar();
+  feRenderBreadcrumb();
+  const el=document.getElementById('assetList');
+  if(!el) return;
+  const countEl=document.getElementById('assetCount');
+  const items=feGetCurrentItems();
+  if(countEl) countEl.textContent=items.length+' 个素材';
+  if(!items.length){ el.innerHTML='<div class="fe-empty">此文件夹为空</div>'; return; }
+  if(feViewMode==='grid'){
+    el.innerHTML='<div class="fe-grid">'+items.map(a=>feFileCard(a)).join('')+'</div>';
+  } else {
+    el.innerHTML='<div class="fe-list">'+items.map(a=>feFileRow(a)).join('')+'</div>';
+  }
+}
+
+function feFileCard(a){
+  const typeLabel=FE_TYPE_LABELS[a.material_type]||a.material_type||'素材';
+  const icon=FE_TYPE_ICONS[a.material_type]||'📄';
+  const ts=a.created_at?new Date(a.created_at*1000).toLocaleDateString('zh-CN'):'';
+  const dur=a.duration?Number(a.duration).toFixed(1)+'s':'';
+  const sizeStr=a.size?(a.size/1024/1024).toFixed(1)+'MB':'';
+  const fname=a.name||typeLabel;
+  let thumb='';
+  if(a.kind==='video'&&a.url){ thumb='<video src="'+a.url+'" preload="metadata" muted></video>'; }
+  else if(a.kind==='image'&&a.url){ thumb='<img src="'+a.url+'" loading="lazy">'; }
+  else { thumb='<span style="font-size:28px;opacity:.4">'+icon+'</span>'; }
+  const metaParts=[ts,dur,sizeStr].filter(Boolean).join(' · ');
+  const aid=a.asset_id||'';
+  const pid=a.project_id||'';
+  return '<div class="fe-file" onclick="useAssetInCanvas(\''+aid+'\',\''+(a.kind||'')+'\',\''+(a.url||'').replace(/\'/g,"\\\'")+'\',\''+feEscape(fname).replace(/\'/g,"\\\'")+'\')">'+
+    '<div style="position:relative">'+
+      '<div class="fe-thumb">'+thumb+'</div>'+
+      '<button class="fe-del-btn" title="删除" onclick="event.stopPropagation();feDeleteAsset(\''+aid+'\',\''+pid+'\')">✕</button>'+
+    '</div>'+
+    '<div class="fe-name">'+feEscape(fname)+'</div>'+
+    '<div class="fe-meta">'+typeLabel+(metaParts?' · '+metaParts:'')+'</div>'+
+    (a.shot_id?'<div class="fe-meta">镜'+a.shot_id+(a.time_range?(' · '+a.time_range):'')+'</div>':'')+
+    '</div>';
+}function feFileRow(a){
+  const typeLabel=FE_TYPE_LABELS[a.material_type]||a.material_type||'素材';
+  const icon=FE_TYPE_ICONS[a.material_type]||'📄';
+  const ts=a.created_at?new Date(a.created_at*1000).toLocaleDateString('zh-CN'):'';
+  const dur=a.duration?Number(a.duration).toFixed(1)+'s':'';
+  const sizeStr=a.size?(a.size/1024/1024).toFixed(1)+'MB':'';
+  const fname=a.name||typeLabel;
+  let thumb='';
+  if(a.kind==='video'&&a.url){ thumb='<video src="'+a.url+'" preload="metadata" muted></video>'; }
+  else if(a.kind==='image'&&a.url){ thumb='<img src="'+a.url+'" loading="lazy">'; }
+  else { thumb='<span style="font-size:16px;opacity:.4">'+icon+'</span>'; }
+  const metaParts=[typeLabel,ts,dur,sizeStr].filter(Boolean).join(' · ');
+  const aid=a.asset_id||'';
+  const pid=a.project_id||'';
+  return '<div class="fe-file" onclick="useAssetInCanvas(\''+aid+'\',\''+(a.kind||'')+'\',\''+(a.url||'').replace(/\'/g,"\\\'")+'\',\''+feEscape(fname).replace(/\'/g,"\\\'")+'\')">'+
+    '<div class="fe-thumb">'+thumb+'</div>'+
+    '<div class="fe-info"><div class="fe-name">'+feEscape(fname)+'</div>'+
+    '<div class="fe-meta">'+metaParts+(a.shot_id?' · 镜'+a.shot_id+(a.time_range?(' · '+a.time_range):''):'')+'</div></div>'+
+    '<button class="fe-del-btn fe-del-list" title="删除" onclick="event.stopPropagation();feDeleteAsset(\''+aid+'\',\''+pid+'\')">✕</button>'+
+    '</div>';
+}function feEscape(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+
+window.feNavigate=function(folder){
+  feCurrentFolder=folder;
+  feSearchTerm='';
+  const si=document.getElementById('feSearch'); if(si) si.value='';
+  renderAssetsList();
+};
+
+window.feSetView=function(mode){
+  feViewMode=mode;
+  document.getElementById('feViewGrid').classList.toggle('active',mode==='grid');
+  document.getElementById('feViewList').classList.toggle('active',mode==='list');
+  renderAssetsList();
+};
+
+window.feOnSearch=function(){
+  const si=document.getElementById('feSearch');
+  feSearchTerm=si?si.value:'';
+  renderAssetsList();
+};
+
+
+window.feDeleteAsset=async function(assetId,projectId){
+  if(!confirm('确定删除此素材？删除后不可恢复。')) return;
+  try{
+    const url='/api/canvas/asset/'+encodeURIComponent(assetId)+(projectId?('?project_id='+encodeURIComponent(projectId)):'');
+    const r=await fetch(url,{method:'DELETE'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ toast('已删除素材'); allAssets=allAssets.filter(a=>a.asset_id!==assetId); renderAssetsList(); }
+    else { toast((r&&r.message)||'删除失败'); }
+  }catch(e){ toast('删除失败：'+e.message); }
+};
+window.useAssetInCanvas=function(assetId,kind,url,name){
+  var mediaHtml='';
+  if(kind==='video'&&url){ mediaHtml='<video src="'+url+'" controls preload="metadata" style="width:100%;max-height:320px;border-radius:8px;background:#000"></video>'; }
+  else if(kind==='image'&&url){ mediaHtml='<div style="width:100%;height:320px;background-image:url(\''+url+'\');background-size:contain;background-position:center;background-repeat:no-repeat;border-radius:8px"></div>'; }
+  else { mediaHtml='<div style="padding:40px;text-align:center;color:var(--muted)">无预览</div>'; }
+  var infoHtml='<div style="font-size:12px;color:var(--muted);margin-top:10px;line-height:1.6">'+feEscape(name||'素材')+'<br>类型：'+(kind==='video'?'视频':'图片')+'<br>资产ID：'+(assetId||'').slice(0,16)+'</div>';
+  var overlay=document.createElement('div');
+  overlay.className='cv-modal-bg';
+  overlay.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center';
+  var box=document.createElement('div');
+  box.className='cv-modal';
+  box.style.cssText='max-width:560px;width:90%';
+  box.innerHTML='<h3 style="margin:0 0 12px">素材预览</h3>';
+  var body=document.createElement('div'); body.className='cv-modal-body'; body.innerHTML=mediaHtml+infoHtml; box.appendChild(body);
+  var foot=document.createElement('div'); foot.className='cv-modal-foot'; foot.style.cssText='display:flex;gap:8px;justify-content:flex-end';
+  var closeBtn=document.createElement('button'); closeBtn.className='cv-tb-btn'; closeBtn.textContent='关闭'; closeBtn.onclick=function(){overlay.remove();};
+  var addBtn=document.createElement('button'); addBtn.className='cv-tb-btn'; addBtn.textContent='添加到当前画布';
+  addBtn.onclick=function(){
+    overlay.remove();
+    if(window.Canvas&&Canvas.store){
+      var pid=Canvas.store.getProjectId();
+      if(!pid){ toast('请先在无限画布中打开或创建项目'); return; }
+      var rect=Canvas.dom.stage.getBoundingClientRect();
+      var w=Canvas.view.screenToWorld(rect.left+rect.width/2, rect.top+rect.height/2);
+      if(kind==='video'){ Canvas.store.addNode('video_source', w.x-90, w.y-60, { title:'素材库视频 · '+(assetId||'').slice(0,8), videoPath:'/asset:'+assetId, url:url, previewUrl:url, _previewUrl:url, assetId:assetId, localOnly:false, source:'library' }); }
+      else if(kind==='image'){ Canvas.store.addNode('image_ref', w.x-90, w.y-60, { title:'素材库图片 · '+(assetId||'').slice(0,8), imagePath:'/asset:'+assetId, url:url, previewUrl:url, _previewUrl:url, assetId:assetId, localOnly:false, source:'library' }); }
+      toast('已添加'+(kind==='video'?'视频':'图片')+'节点到画布');
+    } else { toast('画布未就绪，请先打开无限画布'); }
+  };
+  foot.appendChild(addBtn); foot.appendChild(closeBtn); box.appendChild(foot); overlay.appendChild(box);
+  overlay.addEventListener('mousedown',function(e){ if(e.target===overlay) overlay.remove(); });
+  document.body.appendChild(overlay);
+};
+// 上传按钮
+
+
+// ====== 千川数据台：真实账户视频 → 瀑布流 → 右侧裂变 ======
+let qianchuanDashboardVideos=[];
+let selectedVideo=null;
+let selectedVideoPath='';
+let qianchuanDashboardLoading=false;
+
+function compactNumber(value){return new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(Number(value)||0)}
+function safeHttpsUrl(value){try{const url=new URL(String(value||''));return url.protocol==='https:'?url.href:''}catch{return ''}}
+function formatVideoDuration(value){const seconds=Math.max(0,Math.round(Number(value)||0));return `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`}
+
+function resetLibraryStudio(){
+  selectedVideo=null;selectedVideoPath='';
+  document.getElementById('libStudioStatus').textContent='待选';document.getElementById('libStudioStatus').classList.remove('active');
+  document.getElementById('libStudioHint').style.display='block';document.getElementById('libStudioHint').textContent='← 从中间选择一条真实视频';
+  document.getElementById('libStudioPreview').style.backgroundImage='';document.getElementById('libStudioPreview').innerHTML='<span style="font-size:40px;opacity:.3">▶</span>';
+  document.getElementById('libStudioInfo').style.display='none';document.getElementById('libStrategyArea').style.display='none';document.getElementById('libResultArea').style.display='none';
+}
+
+function renderQianchuanSummary(data){
+  const summary=data.summary||{};
+  document.getElementById('qcConnection').textContent='已连接';document.getElementById('qcConnection').classList.add('ready');
+  document.getElementById('qcAccountId').textContent=`广告主 ${data.advertiser_id} · 素材库实时同步`;
+  document.getElementById('qcDashboardConfig').style.display='none';
+  document.getElementById('qcTotalVideos').textContent=compactNumber(summary.video_total);
+  document.getElementById('qcTotalViews').textContent=summary.metrics_available?compactNumber(summary.total_views):'—';
+  document.getElementById('qcTotalInteractions').textContent=summary.metrics_available?compactNumber(summary.total_interactions):'—';
+  document.getElementById('qcHighPotential').textContent=summary.metrics_available?compactNumber(summary.high_potential_count):'—';
+  document.getElementById('qcDataNote').textContent=summary.metrics_available?data.score_note:'当前素材接口未返回互动指标，仍可选择视频裂变；爆款排序会等待真实指标。';
+}
+
+function visibleQianchuanVideos(){
+  const query=document.getElementById('qcVideoSearch').value.trim().toLowerCase();
+  const sort=document.getElementById('qcVideoSort').value;
+  const list=qianchuanDashboardVideos.filter(video=>!query||String(video.title||'').toLowerCase().includes(query)||String(video.video_id).includes(query));
+  const valueFor={viral:video=>video.viral_score??-1,views:video=>Number(video.view_count)||0,interactions:video=>Number(video.interaction_count)||0,newest:video=>Date.parse(video.create_time||0)||0}[sort];
+  return list.sort((a,b)=>valueFor(b)-valueFor(a));
+}
+
+function renderQianchuanWaterfall(){
+  const waterfall=document.getElementById('libWaterfall');const videos=visibleQianchuanVideos();
+  document.getElementById('qcFeedStatus').textContent=`显示 ${videos.length}/${qianchuanDashboardVideos.length} 条`;
+  if(!videos.length){waterfall.innerHTML=`<div class="lib-feed-empty"><strong>${qianchuanDashboardVideos.length?'没有匹配的视频':'当前账户没有可用视频'}</strong>${qianchuanDashboardVideos.length?'换个关键词试试':'请先在千川账户上传视频素材'}</div>`;return}
+  waterfall.innerHTML=videos.map((video,index)=>{
+    const score=video.viral_score==null?'待计算':`${video.viral_score}分`;
+    const metrics=video.metrics_available?`<b>播放 ${compactNumber(video.view_count)}</b><span>互动 ${compactNumber(video.interaction_count)}</span>`:'<b>互动指标待同步</b><span>可直接裂变</span>';
+    return `<article class="lib-card" data-video-id="${escapeHtml(video.video_id)}" data-video-index="${qianchuanDashboardVideos.indexOf(video)}"><span class="lib-card-rank">#${index+1}</span><span class="lib-card-score">${escapeHtml(score)}</span><div class="lib-thumb" data-cover><span>${formatVideoDuration(video.duration)} · ${escapeHtml(String(video.width||0))}×${escapeHtml(String(video.height||0))}</span></div><div class="lib-card-info"><strong>${escapeHtml(video.title||'未命名千川素材')}</strong><small>${escapeHtml(video.create_time||'千川素材库视频')}</small><div class="lib-card-metric">${metrics}</div></div></article>`;
+  }).join('');
+  waterfall.querySelectorAll('.lib-card').forEach(card=>{
+    const video=qianchuanDashboardVideos[Number(card.dataset.videoIndex)];const cover=safeHttpsUrl(video?.cover_url);if(cover)card.querySelector('[data-cover]').style.backgroundImage=`url("${cover}")`;
+    card.onclick=()=>selectQianchuanDashboardVideo(video,card);
+  });
+}
+
+async function loadQianchuanDashboard(force=false){
+  if(qianchuanDashboardLoading)return;if(qianchuanDashboardVideos.length&&!force){renderQianchuanWaterfall();return}
+  qianchuanDashboardLoading=true;document.getElementById('qcFeedStatus').textContent='正在同步…';
+  try{
+    const response=await fetch('/api/qianchuan/dashboard?page=1&page_size=50');const data=await response.json();
+    if(data.status==='unconfigured'||data.configured===false){
+      qianchuanDashboardVideos=[];document.getElementById('qcConnection').textContent='未连接';document.getElementById('qcConnection').classList.remove('ready');document.getElementById('qcDashboardConfig').style.display='grid';
+      document.getElementById('qcAccountId').textContent='填写千川广告主 ID 和 Access-Token 后读取真实账户数据';document.getElementById('qcFeedStatus').textContent='等待连接';
+      document.getElementById('libWaterfall').innerHTML='<div class="lib-feed-empty"><strong>连接千川后显示真实视频</strong>不会使用演示卡片或伪造数据</div>';return
+    }
+    if(!response.ok||data.status!=='ok')throw new Error(data.message||'千川数据读取失败');
+    qianchuanDashboardVideos=data.videos||[];renderQianchuanSummary(data);renderQianchuanWaterfall();resetLibraryStudio();
+  }catch(error){document.getElementById('qcFeedStatus').textContent='同步失败';document.getElementById('libWaterfall').innerHTML=`<div class="lib-feed-empty"><strong>千川数据读取失败</strong>${escapeHtml(error.message)}</div>`;toast(error.message)}
+  finally{qianchuanDashboardLoading=false}
+}
+
+async function selectQianchuanDashboardVideo(video,card){
+  if(!video)return;document.querySelectorAll('.lib-card').forEach(item=>item.classList.toggle('selected',item===card));
+  document.getElementById('libStudioStatus').textContent='导入中';document.getElementById('libStudioStatus').classList.remove('active');
+  document.getElementById('libStudioHint').style.display='block';document.getElementById('libStudioHint').textContent='正在从千川素材库读取原视频…';
+  try{
+    const form=new FormData();form.append('video_id',video.video_id);const response=await fetch('/api/qianchuan/import',{method:'POST',body:form});const data=await response.json();
+    if(!response.ok||data.status!=='ok'||!data.videoPath)throw new Error(data.message||'视频导入失败');
+    clearImportedVideoPath();importedVideoPath=data.videoPath;selectedVideoPath=data.videoPath;selectedVideo=video;
+    const preview=document.getElementById('libStudioPreview');const cover=safeHttpsUrl(video.cover_url);preview.style.backgroundImage=cover?`url("${cover}")`:'';preview.innerHTML=`<span style="font-size:40px;opacity:.5">▶</span><small>${escapeHtml(video.title||'千川视频')}</small>`;
+    document.getElementById('libStudioStatus').textContent='已就绪';document.getElementById('libStudioStatus').classList.add('active');document.getElementById('libStudioHint').style.display='none';document.getElementById('libStudioInfo').style.display='block';
+    document.getElementById('libVideoTitle').textContent=video.title||'未命名千川素材';document.getElementById('libVideoMeta').textContent=`${formatVideoDuration(video.duration)} · ${video.width||0}×${video.height||0} · 视频ID ${video.video_id}`;
+    document.getElementById('libMetricViews').textContent=video.metrics_available?compactNumber(video.view_count):'—';document.getElementById('libMetricInteractions').textContent=video.metrics_available?compactNumber(video.interaction_count):'—';document.getElementById('libMetricScore').textContent=video.viral_score==null?'—':video.viral_score;
+    document.getElementById('libStrategyArea').style.display='flex';document.getElementById('libResultArea').style.display='none';document.getElementById('libGenerateBtn').disabled=!document.getElementById('libStrategy').value;toast('已选择真实千川视频：'+video.title);
+  }catch(error){selectedVideo=null;selectedVideoPath='';card.classList.remove('selected');document.getElementById('libStudioStatus').textContent='导入失败';document.getElementById('libStudioHint').textContent=error.message;toast('导入失败：'+error.message)}
+}
+
+document.getElementById('qcDashboardConnect').onclick=async()=>{
+  const advertiser=document.getElementById('qcDashboardAdvertiser').value.trim();const token=document.getElementById('qcDashboardToken').value.trim();const button=document.getElementById('qcDashboardConnect');if(!advertiser||!token)return toast('请填写广告主 ID 和 Access-Token');button.disabled=true;button.textContent='验证中…';
+  try{const form=new FormData();form.append('advertiser_id',advertiser);form.append('access_token',token);const response=await fetch('/api/qianchuan/config',{method:'POST',body:form});const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.message||'授权失败');document.getElementById('qcDashboardToken').value='';toast('千川连接成功');await loadQianchuanDashboard(true)}catch(error){toast(error.message)}finally{button.disabled=false;button.textContent='验证并连接'}
+};
+document.getElementById('qcDashboardRefresh').onclick=()=>loadQianchuanDashboard(true);
+document.getElementById('qcVideoSearch').oninput=renderQianchuanWaterfall;
+document.getElementById('qcVideoSort').onchange=renderQianchuanWaterfall;
+document.getElementById('libStrategy').onchange=function(){document.getElementById('libStrategyDesc').textContent=strategyDescs[this.value]||'';document.getElementById('libGenerateBtn').disabled=!this.value||!selectedVideoPath};
+
+document.getElementById('libGenerateBtn').onclick=async()=>{
+  if(!selectedVideo||!selectedVideoPath)return toast('请先选择并导入一条千川视频');
+  const btn=document.getElementById('libGenerateBtn');
+  const strategy=document.getElementById('libStrategy').value;
+  const model=document.getElementById('libModel').value;
+  const batchCount=parseInt(document.getElementById('libBatchCount').value);
+  const productFile=document.getElementById('libProductImage').files[0]||null;
+  btn.disabled=true;btn.textContent='拆解分镜中…';
+  document.getElementById('libResultArea').style.display='block';
+  document.getElementById('libResultStatus').textContent='拆解真实参考视频...';
+  document.getElementById('libResultList').innerHTML='';
+  try{
+    let data=latestAnalysisVideoPath===selectedVideoPath?latestAnalysisData:null;
+    if(!data?.storyboard?.length){const formData=new FormData();formData.append('video_path',selectedVideoPath);const res=await fetch('/api/analyze',{method:'POST',body:formData});data=await res.json();if(!res.ok||data.status!=='ok')throw new Error(data.message||'拆解失败');latestAnalysisData=data;latestAnalysisVideoPath=selectedVideoPath}
+    btn.textContent='编排裂变计划…';
+    document.getElementById('libResultStatus').textContent=`已拆解 ${data.storyboard.length} 镜，正在编排...`;
+    const plan=await requestFissionPlan({
+      strategy,storyboard:data.storyboard,report:data.report,count:batchCount,model,
+      videoPath:selectedVideoPath,productFile,productContext:productFile?.name||'',
+      options:fissionOptions(strategy,{target_duration:parseInt(document.getElementById('libDuration').value,10)}),
+    });
+    const resultList=document.getElementById('libResultList');
+    showFissionPlan(resultList,plan,document.getElementById('libResultStatus'));
+    document.getElementById('libResultStatus').textContent=`计划完成 · ${plan.count}个版本`;
+    toast(`裂变计划完成：${data.storyboard.length}个镜头`);
+  }catch(e){
+    document.getElementById('libResultStatus').textContent='失败';
+    document.getElementById('libResultList').innerHTML=`<div class="fission-warning">${escapeHtml(e.message)}</div>`;
+    toast('计划失败：'+e.message);
+  }
+  btn.disabled=false;btn.textContent='🧩 生成裂变计划';
+};
+</script>
+<script src="/static/canvas/canvas.bundle.js?v=18"></script>
+</body>
+</html>

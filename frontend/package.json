@@ -1,0 +1,13 @@
+{
+  "name": "fission-studio-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "fission studio 无限画布前端岛 — 原生 JS，零运行时依赖，无外部 CDN。产物 static/canvas/ 由 build 生成并提交，启动平台直接使用。",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

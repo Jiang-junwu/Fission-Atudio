@@ -1,0 +1,289 @@
+const { app, BrowserWindow, ipcMain } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+const http = require('http');
+const { autoUpdater } = require('electron-updater');
+
+let mainWindow = null;
+let backendProcess = null;
+const BACKEND_PORT = 5500;
+const BACKEND_HOST = '127.0.0.1';
+
+// ====== 自动更新（generic provider，不内置任何 token） ======
+// 更新源地址由后端 /api/update/check 返回，Electron 本身不持有任何仓库凭证。
+// 后端鉴权后才下发短时下载地址；Electron 仅负责下载和安装。
+
+autoUpdater.autoDownload = false;   // 不自动下载，由前端控制
+autoUpdater.autoInstallOnAppQuit = true;
+
+let _updateInfo = null;
+
+autoUpdater.on('update-available', (info) => {
+  _updateInfo = info;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-available', {
+      version: info.version,
+      releaseNotes: info.releaseNotes,
+    });
+  }
+});
+autoUpdater.on('update-not-available', () => {
+  console.log('[updater] 当前是最新版本');
+});
+autoUpdater.on('download-progress', (progress) => {
+  console.log(`[updater] 下载进度: ${Math.round(progress.percent)}%`);
+});
+autoUpdater.on('update-downloaded', () => {
+  console.log('[updater] 更新已下载，下次启动时自动安装');
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-downloaded');
+  }
+});
+autoUpdater.on('error', (err) => {
+  console.error('[updater] 更新错误:', err);
+});
+
+// IPC：前端请求检查更新
+ipcMain.handle('check-for-updates', async () => {
+  try {
+    // 从后端获取更新信息（后端鉴权后返回）
+    const info = await _fetchUpdateInfo();
+    if (!info) return { hasUpdate: false };
+    // 设置 generic provider
+    autoUpdater.setFeedURL({
+      provider: 'generic',
+      url: info.update_url,
+    });
+    autoUpdater.checkForUpdates();
+    return {
+      hasUpdate: true,
+      version: info.version,
+      force: info.force || false,
+      message: info.message || '',
+    };
+  } catch (e) {
+    console.error('[updater] 检查更新失败:', e);
+    return { hasUpdate: false, error: e.message };
+  }
+});
+
+// IPC：前端请求开始下载更新
+ipcMain.handle('download-update', async () => {
+  try {
+    autoUpdater.downloadUpdate();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+// IPC：前端请求安装更新（会退出应用）
+ipcMain.handle('install-update', async () => {
+  // 先通知后端持久化任务状态
+  try {
+    await _notifyBackendPrepareExit();
+  } catch (e) {
+    console.error('[updater] 通知后端持久化失败:', e);
+  }
+  // 等待短暂时间让后端完成持久化
+  await new Promise(r => setTimeout(r, 2000));
+  autoUpdater.quitAndInstall();
+  return { ok: true };
+});
+
+// 从后端 /api/update/check 获取更新信息
+function _fetchUpdateInfo() {
+  return new Promise((resolve, reject) => {
+    const req = http.get(`http://${BACKEND_HOST}:${BACKEND_PORT}/api/update/check`, (res) => {
+      let data = '';
+      res.on('data', (chunk) => data += chunk);
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(data);
+          if (json.status === 'ok' && json.update) {
+            resolve(json.update);
+          } else {
+            resolve(null);
+          }
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(5000, () => { req.destroy(); resolve(null); });
+  });
+}
+
+// 通知后端准备退出（持久化 taskId 和状态）
+function _notifyBackendPrepareExit() {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: BACKEND_HOST,
+      port: BACKEND_PORT,
+      path: '/api/update/prepare-exit',
+      method: 'POST',
+    }, (res) => {
+      res.on('data', () => {});
+      res.on('end', resolve);
+    });
+    req.on('error', reject);
+    req.setTimeout(5000, () => { req.destroy(); resolve(); });
+    req.end();
+  });
+}
+
+// 数据目录：用户目录下的 fission-studio
+function getDataDir() {
+  return path.join(app.getPath('userData'), 'data');
+}
+
+// 等待后端就绪
+function waitForBackend(maxRetries = 30) {
+  return new Promise((resolve, reject) => {
+    let retries = 0;
+    const check = () => {
+      const req = http.get(`http://${BACKEND_HOST}:${BACKEND_PORT}/`, (res) => {
+        if (res.statusCode === 200) {
+          resolve();
+        } else {
+          retry();
+        }
+      });
+      req.on('error', () => retry());
+      req.setTimeout(2000, () => { req.destroy(); retry(); });
+    };
+    const retry = () => {
+      retries++;
+      if (retries >= maxRetries) {
+        reject(new Error('后端启动超时'));
+        return;
+      }
+      setTimeout(check, 1000);
+    };
+    check();
+  });
+}
+
+// 启动 Python 后端
+function startBackend() {
+  const dataDir = getDataDir();
+  const projectDir = path.resolve(__dirname, '..');
+
+  // 环境变量
+  const ffmpegDir = app.isPackaged
+    ? path.join(process.resourcesPath, 'ffmpeg')
+    : path.join(__dirname, 'resources', 'ffmpeg');
+  const ffmpegExe = path.join(ffmpegDir, 'ffmpeg.exe');
+  const ffprobeExe = path.join(ffmpegDir, 'ffprobe.exe');
+
+  const env = {
+    ...process.env,
+    APP_DATA_DIR: dataDir,
+    GEMINI_API_URL: 'https://api.openlux.ai/v1',
+    GEMINI_MODEL: 'gemini-2.5-flash',
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONPATH: path.join(projectDir),
+  };
+
+  // 设置 ffmpeg 路径（如果随附的 ffmpeg 存在）
+  if (fs.existsSync(ffmpegExe)) {
+    env.FFMPEG_PATH = ffmpegExe;
+    env.FFPROBE_PATH = ffprobeExe;
+    // 把 ffmpeg 目录加到 PATH，让 shutil.which 也能找到
+    env.PATH = ffmpegDir + path.delimiter + (env.PATH || '');
+  }
+
+  // Python 可执行文件路径
+  // 打包模式：用随附的 fission-backend（PyInstaller 产物）
+  // 开发模式：用系统 Python
+  let pythonExe;
+  if (app.isPackaged) {
+    pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
+  } else {
+    pythonExe = process.env.PYTHON_EXE || 'python';
+  }
+
+  backendProcess = spawn(pythonExe, app.isPackaged ? [] : ['server.py'], {
+    cwd: projectDir,
+    env: env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  backendProcess.stdout.on('data', (data) => {
+    console.log(`[backend] ${data.toString().trim()}`);
+  });
+
+  backendProcess.stderr.on('data', (data) => {
+    console.error(`[backend] ${data.toString().trim()}`);
+  });
+
+  backendProcess.on('exit', (code) => {
+    console.log(`[backend] exited with code ${code}`);
+    backendProcess = null;
+  });
+}
+
+// 创建窗口
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 700,
+    title: 'Fission Studio',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  // 加载后端页面
+  mainWindow.loadURL(`http://${BACKEND_HOST}:${BACKEND_PORT}/`);
+
+  // 开发模式打开 DevTools
+  if (process.argv.includes('--dev')) {
+    mainWindow.webContents.openDevTools();
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+// 应用就绪
+app.whenReady().then(async () => {
+  // 创建数据目录
+  const dataDir = getDataDir();
+  fs.mkdirSync(path.join(dataDir, 'temp'), { recursive: true });
+  fs.mkdirSync(path.join(dataDir, 'output'), { recursive: true });
+
+  // 启动后端
+  try {
+    startBackend();
+    await waitForBackend();
+    createWindow();
+    // 更新检查由前端登录后通过 IPC 触发，此处不自动检查
+  } catch (error) {
+    const { dialog } = require('electron');
+    dialog.showErrorBox('启动失败', `后端服务启动失败：${error.message}`);
+    app.quit();
+  }
+});
+
+// 所有窗口关闭时退出
+app.on('window-all-closed', () => {
+  if (backendProcess) {
+    backendProcess.kill();
+  }
+  app.quit();
+});
+
+// 应用退出前清理后端
+app.on('before-quit', () => {
+  if (backendProcess) {
+    backendProcess.kill();
+  }
+});

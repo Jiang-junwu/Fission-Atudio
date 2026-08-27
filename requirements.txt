@@ -1,0 +1,12 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+requests>=2.31
+opencv-python>=4.9
+openai-whisper
+yt-dlp
+ffmpeg-python
+edge-tts
+Pillow
+openai
+google-generativeai

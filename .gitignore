@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+
+# Build outputs
+dist/
+build/
+electron/dist/
+electron/node_modules/
+
+# Data (user data, not source)
+temp/
+output/
+
+# Logs
+*.log
+
+# OS
+Thumbs.db
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Claude
+.claude/
+
+# Test artifacts
+git_commit_tmp/
+git_obj_tmp/
+git_rb_commit/
+git_work_tmp/
+_archive/
+
+# Large binaries
+electron/resources/ffmpeg/*.exe
+electron/resources/ffmpeg/
