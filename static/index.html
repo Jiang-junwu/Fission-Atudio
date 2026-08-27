@@ -711,6 +711,46 @@ async function importVideoSource({file=null,url=''}){
   finally{if(importVideoPromise===task)importVideoPromise=null}
 }
 
+// ====== Electron 兼容：prompt/confirm/alert 替代 ======
+// Electron 不支持 window.prompt()/confirm()/alert()，用 DOM 弹框替代
+function _inlinePrompt(title,defaultValue){
+  return new Promise(function(resolve){
+    var bg=document.createElement('div');bg.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center';
+    var box=document.createElement('div');box.style.cssText='background:#1a1d2e;border-radius:12px;padding:24px;width:360px;max-width:90vw;font-family:system-ui;color:#e7e9f5';
+    var h=document.createElement('h3');h.textContent=title;h.style.cssText='margin:0 0 12px;font-size:16px';box.appendChild(h);
+    var input=document.createElement('input');input.value=defaultValue||'';input.style.cssText='width:100%;box-sizing:border-box;background:#171929;border:1px solid #2f3158;color:#e7e9f5;border-radius:7px;padding:8px 10px;font-size:13px';box.appendChild(input);
+    var btns=document.createElement('div');btns.style.cssText='display:flex;gap:8px;margin-top:16px;justify-content:flex-end';
+    var cancel=document.createElement('button');cancel.textContent='取消';cancel.style.cssText='background:transparent;color:#a8abc0;border:1px solid #2f3158;border-radius:7px;padding:7px 16px;cursor:pointer;font-size:13px';
+    var ok=document.createElement('button');ok.textContent='确定';ok.style.cssText='background:#6366f1;color:#fff;border:none;border-radius:7px;padding:7px 16px;cursor:pointer;font-size:13px';
+    btns.appendChild(cancel);btns.appendChild(ok);box.appendChild(btns);bg.appendChild(box);document.body.appendChild(bg);
+    setTimeout(function(){input.focus();input.select();},50);
+    function close(val){bg.remove();resolve(val);}
+    ok.onclick=function(){var v=input.value.trim();close(v||null);};
+    cancel.onclick=function(){close(null);};
+    input.onkeydown=function(e){if(e.key==='Enter'){var v=input.value.trim();close(v||null);}if(e.key==='Escape'){close(null);}};
+    bg.addEventListener('mousedown',function(e){if(e.target===bg){close(null);}});
+  });
+}
+function _inlineConfirm(msg){
+  return new Promise(function(resolve){
+    var bg=document.createElement('div');bg.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center';
+    var box=document.createElement('div');box.style.cssText='background:#1a1d2e;border-radius:12px;padding:24px;width:360px;max-width:90vw;font-family:system-ui;color:#e7e9f5';
+    var p=document.createElement('p');p.textContent=msg;p.style.cssText='margin:0 0 16px;font-size:14px;line-height:1.5';box.appendChild(p);
+    var btns=document.createElement('div');btns.style.cssText='display:flex;gap:8px;margin-top:16px;justify-content:flex-end';
+    var cancel=document.createElement('button');cancel.textContent='取消';cancel.style.cssText='background:transparent;color:#a8abc0;border:1px solid #2f3158;border-radius:7px;padding:7px 16px;cursor:pointer;font-size:13px';
+    var ok=document.createElement('button');ok.textContent='确定';ok.style.cssText='background:#6366f1;color:#fff;border:none;border-radius:7px;padding:7px 16px;cursor:pointer;font-size:13px';
+    btns.appendChild(cancel);btns.appendChild(ok);box.appendChild(btns);bg.appendChild(box);document.body.appendChild(bg);
+    function close(val){bg.remove();resolve(val);}
+    ok.onclick=function(){close(true);};
+    cancel.onclick=function(){close(false);};
+    bg.addEventListener('mousedown',function(e){if(e.target===bg){close(false);}});
+  });
+}
+// 重写原生 confirm/prompt 为异步 DOM 版本
+window.confirm=function(msg){return _inlineConfirm(msg);};
+window.prompt=function(title,defaultValue){return _inlinePrompt(title,defaultValue);};
+window.alert=function(msg){if(typeof toast==='function'){toast(String(msg),'warn');}else{console.log('[alert]',msg);}};
+
 // ====== 页面切换 ======
 // ====== PicoSpark OAuth 登录 ======
 let _authPollTimer=null;
@@ -741,7 +781,7 @@ async function authLogin(){
     let tries=0;
     _authPollTimer=setInterval(async()=>{
       tries++;
-      const ok=await authCheckStatus();
+      const ok=await window.authCheckStatus();
       if(ok){clearInterval(_authPollTimer);_authPollTimer=null;toast('PicoSpark 登录成功','ok');try{w.close();}catch(e){}}
       if(tries>60){clearInterval(_authPollTimer);_authPollTimer=null;}
     },3000);
@@ -750,7 +790,7 @@ async function authLogin(){
 async function authLogout(){
   try{
     await fetch('/api/auth/logout',{method:'POST'});
-    await authCheckStatus();
+    await window.authCheckStatus();
     toast('已退出登录','ok');
   }catch(e){}
 }
@@ -763,9 +803,9 @@ document.getElementById('authLogoutBtn').addEventListener('click',async(e)=>{
   authLogout();
 });
 // 页面加载时检查登录状态
-authCheckStatus();
+window.authCheckStatus();
 // 每30秒刷新积分
-setInterval(authCheckStatus,30000);
+setInterval(window.authCheckStatus,30000);
 
 // ====== 软件更新检查 ======
 let _forceUpdate=false;
@@ -818,11 +858,12 @@ if(window.electronAPI){
     toast('更新已下载，点击安装并重启','ok');
   });
 }
-// 登录成功后检查更新
+// 登录成功后检查更新（在原函数内触发，不重定义）
+let _updateChecked=false;
 const _origAuthCheck=authCheckStatus;
-authCheckStatus=async function(){
+window.authCheckStatus=async function(){
   const ok=await _origAuthCheck();
-  if(ok && window.electronAPI){ setTimeout(checkForUpdates,2000); }
+  if(ok && window.electronAPI && !_updateChecked){ _updateChecked=true; setTimeout(checkForUpdates,2000); }
   return ok;
 };
 
@@ -1716,16 +1757,16 @@ document.addEventListener('click',function(e){
 
 async function pmEditWf(wid){
   var r=await fetch('/api/workflows/'+wid).then(r=>r.json());
-  if(!r||r.status!=='ok'){ alert('加载失败'); return; }
+  if(!r||r.status!=='ok'){ toast('加载失败','error'); return; }
   var w=r.workflow;
-  var name=prompt('工作流名称',w.name||'');
+  var name=await _inlinePrompt('工作流名称',w.name||'');
   if(name===null) return;
-  var desc=prompt('工作流说明',w.description||'');
+  var desc=await _inlinePrompt('工作流说明',w.description||'');
   if(desc===null) return;
   var body=JSON.stringify({name:name,description:desc});
   var resp=await fetch('/api/workflows/'+wid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:body}).then(r=>r.json());
   if(resp&&resp.status==='ok'){ pmLoadWorkflows(); }
-  else{ alert('修改失败：'+((resp&&resp.message)||'')); }
+  else{ toast('修改失败：'+((resp&&resp.message)||''),'error'); }
 }
 
 async function pmPatchWf(wid,newStatus){
@@ -1735,7 +1776,7 @@ async function pmPatchWf(wid,newStatus){
   var body=JSON.stringify({status:newStatus});
   var resp=await fetch('/api/workflows/'+wid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:body}).then(r=>r.json());
   if(resp&&resp.status==='ok'){ pmLoadWorkflows(); }
-  else{ alert('操作失败：'+((resp&&resp.message)||'')); }
+  else{ toast('操作失败：'+((resp&&resp.message)||''),'error'); }
 }
 
 async function pmDeleteWf(wid){
@@ -1744,12 +1785,12 @@ async function pmDeleteWf(wid){
   if(!confirm('再次确认：永久删除此工作流系列？')) return;
   var resp=await fetch('/api/workflows/'+wid,{method:'DELETE'}).then(r=>r.json());
   if(resp&&resp.status==='ok'){
-    alert('已删除'+resp.deleted_versions+'个版本，保留'+resp.preserved_runs+'条运行记录。');
+    toast('已删除'+resp.deleted_versions+'个版本，保留'+resp.preserved_runs+'条运行记录。','ok');
     pmLoadWorkflows();
   }
-  else if(resp&&resp.status==='conflict'){ alert('存在正在运行的运行任务，不能删除。'); }
-  else if(resp&&resp.status==='forbidden'){ alert('无权删除此工作流（仅管理员可操作）。'); }
-  else{ alert('删除失败：'+((resp&&resp.message)||'')); }
+  else if(resp&&resp.status==='conflict'){ toast('存在正在运行的运行任务，不能删除。','warn'); }
+  else if(resp&&resp.status==='forbidden'){ toast('无权删除此工作流（仅管理员可操作）。','warn'); }
+  else{ toast('删除失败：'+((resp&&resp.message)||''),'error'); }
 }
 
 // --- 工作流详情 ---

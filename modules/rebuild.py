@@ -165,641 +165,10 @@ _THREE_FRAME_ANALYSIS_PROMPT = """你是专业视频分析师。下面是参考�
 只根据三帧实际可见内容分析，不得虚构不存在的细节。"""
 
 
-def analyze_shot_three_frames(source_video_path, start_time, end_time, transcript, work_dir, shot_id):
-    """对单个镜头执行首帧、中间帧、尾帧联合视觉分析。
-
-    返回 {"status": "ok", "analysis": {...}} 或 {"status": "failed", "reason": "..."}。
-    失败时返回明确失败状态，绝不伪造画面描述。
-    """
-    if not _gemini_available():
-        return {"status": "failed", "reason": "Gemini 未配置，无法进行三帧联合视觉分析"}
-
-    if not source_video_path or not os.path.isfile(source_video_path):
-        return {"status": "failed", "reason": f"源视频不存在: {source_video_path}"}
-
-    frames = _extract_three_frames(source_video_path, start_time, end_time, work_dir, shot_id)
-    if not frames:
-        return {"status": "failed", "reason": f"镜头 {shot_id} 三帧提取失败（ffmpeg 错误或源视频损坏）"}
-
-    api_key = _gemini_api_key()
-    base_url = _gemini_base_url()
-    model = _model()
-
-    content_parts = []
-    for label in ("first", "middle", "last"):
-        path = frames[label]
-        try:
-            data_url = _file_to_data_url(path)
-        except Exception as error:
-            return {"status": "failed", "reason": f"读取{label}帧失败: {_safe_error_message(error, api_key)}"}
-        content_parts.append({"type": "text", "text": f"这是{label}帧（{'首帧' if label == 'first' else '中间帧' if label == 'middle' else '尾帧'}）："})
-        content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
-
-    transcript_hint = f"\n该镜头口播转写（参考）：{transcript}" if transcript else ""
-    content_parts.append({"type": "text", "text": _THREE_FRAME_ANALYSIS_PROMPT + transcript_hint})
-
-    messages = [{"role": "user", "content": content_parts}]
-
-    try:
-        response = _chat_completions_post_with_retry(
-            f"{base_url}/chat/completions",
-            json={
-                "model": model,
-                "messages": messages,
-                "max_tokens": 2000,
-                "temperature": 0.2,
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            timeout=(15, 120),
-            request_desc="三帧联合视觉分析",
-        )
-        response.raise_for_status()
-        payload = response.json()
-        choices = payload.get("choices") if isinstance(payload, dict) else None
-        if not choices:
-            return {"status": "failed", "reason": "Gemini 响应缺少 choices"}
-        content = choices[0].get("message", {}).get("content", "")
-        if not content or not content.strip():
-            return {"status": "failed", "reason": "Gemini 响应缺少正文"}
-
-        analysis = _parse_json_content(content)
-        if not analysis:
-            return {"status": "failed", "reason": "Gemini 响应 JSON 解析失败"}
-
-        analysis["duration"] = round(end_time - start_time, 2)
-        analysis["time_range"] = f"{start_time:.2f}-{end_time:.2f}s"
-        if transcript and not analysis.get("transcript"):
-            analysis["transcript"] = transcript
-
-        return {"status": "ok", "analysis": analysis}
-
-    except Exception as error:
-        return {"status": "failed", "reason": f"三帧联合分析请求失败: {_safe_error_message(error, api_key)}"}
-
-
-def analyze_reference_three_frames(storyboard, source_video_path, work_dir):
-    """对参考视频所有分镜执行三帧联合分析。
-
-    返回 {"status": "ok", "shots": [...]} 或 {"status": "failed", "reason": "...", "failed_shot_id": "..."}。
-    任何一帧分析失败即整体失败，不伪造成功。
-    """
-    if not storyboard:
-        return {"status": "failed", "reason": "分镜数据为空，无法执行三帧分析"}
-
-    if not _gemini_available():
-        return {"status": "failed", "reason": "Gemini 未配置，无法进行参考视频反推"}
-
-    os.makedirs(work_dir, exist_ok=True)
-    results = []
-    for raw_shot in storyboard:
-        shot = raw_shot if isinstance(raw_shot, dict) else {}
-        shot_id = shot.get("shot_id", "")
-        start_time = float(shot.get("start_time", 0))
-        end_time = float(shot.get("end_time", 0))
-        transcript = shot.get("transcript", "") or ""
-
-        outcome = analyze_shot_three_frames(
-            source_video_path, start_time, end_time, transcript, work_dir, shot_id
-        )
-        if outcome["status"] != "ok":
-            return {
-                "status": "failed",
-                "reason": f"参考视频反推失败：镜头 {shot_id} — {outcome['reason']}",
-                "failed_shot_id": shot_id,
-            }
-        analysis = outcome["analysis"]
-        analysis["shot_id"] = shot_id
-        analysis["start_time"] = start_time
-        analysis["end_time"] = end_time
-        results.append(analysis)
-
-    return {"status": "ok", "shots": results}
-
-
-# ── 产品理解 ──────────────────────────────────────────────────
-
-_PRODUCT_UNDERSTANDING_PROMPT = """你是产品分析专家。根据提供的产品图片、产品标题和产品文案/卖点，生成通用的产品理解。
-
-约束：
-- 产品外观以图片为事实来源
-- 产品标题/文案决定产品事实和卖点
-- 不得虚构用户未提供的功效、认证、价格和促销信息
-- 禁止项只放入 forbidden_elements，不混入其他字段
-- 所有字段必须通用，不得写死任何特定产品
-
-输出严格 JSON：
-{
-  "category": "产品品类",
-  "identity": "产品身份/名称",
-  "appearance": "外观描述（颜色/形状/材质/包装，以图为据）",
-  "selling_points": ["卖点1", "卖点2"],
-  "usage": "使用场景/方式",
-  "target_audience": "目标受众",
-  "required_elements": ["必须包含的视觉元素"],
-  "forbidden_elements": ["禁止出现的元素"],
-  "visual_direction": "视觉方向指引"
-}"""
-
-
-def understand_product(product_image_paths, product_title, product_copy, visual_brief=""):
-    """通用产品理解：产品图 + 标题 + 文案 → ProductBrief。
-
-    返回 {"status": "ok", "product_brief": ProductBrief} 或 {"status": "failed", "reason": "..."}。
-    """
-    if not _gemini_available():
-        return {"status": "failed", "reason": "Gemini 未配置，无法进行产品理解"}
-
-    api_key = _gemini_api_key()
-    base_url = _gemini_base_url()
-    model = _model()
-
-    content_parts = []
-    for img_path in (product_image_paths or []):
-        if img_path and os.path.isfile(img_path):
-            try:
-                data_url = _file_to_data_url(img_path)
-                content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
-            except Exception:
-                pass
-
-    context_lines = []
-    if product_title:
-        context_lines.append(f"产品标题：{product_title}")
-    if product_copy:
-        context_lines.append(f"产品文案/卖点：{product_copy}")
-    if visual_brief:
-        context_lines.append(f"画面描述/视觉指引：{visual_brief}")
-    context_text = "\n".join(context_lines) if context_lines else "无额外文本信息，以产品图为准。"
-
-    content_parts.append({"type": "text", "text": _PRODUCT_UNDERSTANDING_PROMPT + "\n\n" + context_text})
-
-    messages = [{"role": "user", "content": content_parts}]
-
-    try:
-        response = _chat_completions_post_with_retry(
-            f"{base_url}/chat/completions",
-            json={
-                "model": model,
-                "messages": messages,
-                "max_tokens": 2000,
-                "temperature": 0.2,
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            timeout=(15, 120),
-            request_desc="产品理解",
-        )
-        response.raise_for_status()
-        payload = response.json()
-        choices = payload.get("choices") if isinstance(payload, dict) else None
-        if not choices:
-            return {"status": "failed", "reason": "Gemini 响应缺少 choices"}
-        content = choices[0].get("message", {}).get("content", "")
-        if not content or not content.strip():
-            return {"status": "failed", "reason": "Gemini 响应缺少正文"}
-
-        brief_data = _parse_json_content(content)
-        if not brief_data:
-            return {"status": "failed", "reason": "产品理解 JSON 解析失败"}
-
-        brief = ProductBrief.from_dict(brief_data)
-        return {"status": "ok", "product_brief": brief}
-
-    except Exception as error:
-        return {"status": "failed", "reason": f"产品理解请求失败: {_safe_error_message(error, api_key)}"}
-
-
-# ── 脚本重写 ──────────────────────────────────────────────────
-
-_SCRIPT_REWRITE_PROMPT = """你是爆款短视频编剧。根据参考视频的AI拆解画面分析和产品信息，为新产品完全重写脚本。
-
-核心约束：
-- 保留参考视频的镜头数量、精确时间段、高层传播结构（钩子→正文→CTA）和节奏
-- 新产品的场景、动作、产品状态、构图、运镜与画面变化由产品信息和AI拆解画面描述重新设计
-- 不得把原产品/原场景内容照抄进新提示词
-- 产品事实和卖点只能来自提供的产品信息
-- 不得虚构用户未提供的功效、认证、价格和促销
-- 每段口播长度必须适配对应镜头时间段（中文约 4 字/秒）
-- 负面/禁止项不写入口播、字幕和画面描述
-- 所有字段必须通用，不得写死任何特定产品品类
-
-每个逐镜段必须包含以下视觉字段（基于AI拆解画面描述和产品信息重新设计，不得照抄参考镜头旧描述）：
-- new_scene_description: 新画面场景描述（结合AI拆解画面描述，描述产品在新场景中的呈现方式）
-- subject_action: 画面中主体/人物的动作（必须是可拍摄的具体动作，如"人物右手拿起产品展示""镜头从远推近产品"）
-- product_state: 产品在画面中的状态（说明数量、位置、展示/使用状态及外观保持要求）
-- shot_size: 景别（特写/近景/中景/全景/远景）
-- composition: 构图方式
-- camera_movement: 运镜（固定/推/拉/摇/移/跟）
-- transition: 与下一镜头的转场方式（cut/dissolve/wipe等）
-- visual_change: 该镜头内首→尾的画面变化描述（如"产品从包装中取出到手持展示"）
-
-重要：subject_action、product_state、visual_change 必须为每个镜头填写，不得留空。
-不得把台词/口播复制到视觉字段。
-
-输出严格 JSON：
-{
-  "title": "新视频标题",
-  "hook": "钩子文案（前3-5秒吸引注意）",
-  "body": "正文整体描述",
-  "cta": "行动号召",
-  "narration_segments": [
-    {
-      "shot_id": "与参考镜头一致的ID",
-      "start": 0.0,
-      "end": 0.0,
-      "dialogue": "该镜头口播（适配时长）",
-      "subtitle": "该镜头字幕",
-      "new_scene_description": "新画面场景描述",
-      "subject_action": "主体动作",
-      "product_state": "产品状态",
-      "shot_size": "景别",
-      "composition": "构图",
-      "camera_movement": "运镜",
-      "transition": "转场",
-      "visual_change": "画面变化描述"
-    }
-  ]
-}"""
-
-
-def _validate_script_response(script_data, reference_shots):
-    """对 Gemini 返回的脚本 JSON 执行完整严格校验。
-
-    返回 (ok: bool, error_reason: str)。
-    ok=True 时 script_data 已就地规范化（shot_id 标准化、start/end 填充）。
-    不修改任何全局状态，不调用外部服务。
-    """
-    segments = script_data.get("narration_segments", [])
-    if not isinstance(segments, list):
-        return False, "narration_segments 必须是数组"
-
-    for seg in segments:
-        if not isinstance(seg, dict):
-            return False, "narration_segments 中存在非对象段落"
-        seg["shot_id"] = _normalize_shot_id(seg.get("shot_id"))
-
-    ref_ids = [_normalize_shot_id(s.get("shot_id")) for s in reference_shots]
-    seg_ids = [seg["shot_id"] for seg in segments]
-
-    empty_indexes = [index for index, sid in enumerate(seg_ids) if not sid]
-    if empty_indexes:
-        return False, f"脚本重写存在空镜头ID，段落索引：{empty_indexes}"
-
-    seen = set()
-    duplicates = []
-    for sid in seg_ids:
-        if sid in seen and sid not in duplicates:
-            duplicates.append(sid)
-        seen.add(sid)
-    if duplicates:
-        return False, f"脚本重写存在重复镜头段落：{duplicates}（不能重复）"
-
-    extra = [sid for sid in seg_ids if sid not in ref_ids]
-    if extra:
-        return False, f"脚本重写包含不存在的镜头ID：{extra}（不能新增）"
-
-    missing = [sid for sid in ref_ids if sid not in seg_ids]
-    if missing:
-        return False, f"脚本重写缺少镜头段落：{missing}（不能缺失）"
-
-    shot_map = {_normalize_shot_id(s.get("shot_id")): s for s in reference_shots}
-    for seg in segments:
-        sid = seg["shot_id"]
-        ref = shot_map.get(sid, {})
-        ref_start = float(ref.get("start_time", 0))
-        ref_end = float(ref.get("end_time", 0))
-        seg_start = float(seg.get("start", ref_start))
-        seg_end = float(seg.get("end", ref_end))
-        if abs(seg_start - ref_start) > 0.01 or abs(seg_end - ref_end) > 0.01:
-            return False, f"镜头{sid}时间段与参考不一致：{seg_start}-{seg_end} vs {ref_start}-{ref_end}"
-        seg["start"] = ref_start
-        seg["end"] = ref_end
-
-    _required_visual = ["new_scene_description", "subject_action", "product_state",
-                        "shot_size", "composition", "camera_movement", "visual_change"]
-    missing_details = []
-    for seg in segments:
-        sid = seg.get("shot_id", "")
-        missing_fields = [f for f in _required_visual if not str(seg.get(f, "")).strip()]
-        if missing_fields:
-            missing_details.append(f"镜头{sid}缺少必需视觉字段：{missing_fields}（不能用台词代替画面描述）")
-    if missing_details:
-        return False, "；".join(missing_details)
-
-    return True, ""
-
-
-def _call_gemini_script(messages, api_key, base_url, model, request_desc="脚本重写"):
-    """发一次 Gemini chat/completions 请求，返回 (script_data, error_reason)。
-
-    成功时 script_data 是解析后的 dict；失败时 script_data=None, error_reason 非空。
-    """
-    try:
-        response = _chat_completions_post_with_retry(
-            f"{base_url}/chat/completions",
-            json={
-                "model": model,
-                "messages": messages,
-                "max_tokens": 8000,
-                "temperature": 0.3,
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            timeout=(15, 120),
-            request_desc=request_desc,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        choices = payload.get("choices") if isinstance(payload, dict) else None
-        if not choices:
-            return None, "Gemini 响应缺少 choices"
-        content = choices[0].get("message", {}).get("content", "")
-        if not content or not content.strip():
-            return None, "Gemini 响应缺少正文"
-        script_data = _parse_json_content(content)
-        if not script_data:
-            return None, f"{request_desc} JSON 解析失败"
-        return script_data, ""
-    except Exception as error:
-        return None, f"{request_desc}请求失败: {_safe_error_message(error, api_key)}"
-
-
-def _build_repair_prompt(first_response_json, reference_shots, error_reason):
-    """构建纠正请求的补充指令，携带第一次返回的JSON、参考镜头ID和时间、每镜缺失字段。"""
-    ref_lines = []
-    for shot in reference_shots:
-        sid = _normalize_shot_id(shot.get("shot_id", ""))
-        ref_lines.append(f"镜头{sid}｜{shot.get('start_time', 0):.2f}-{shot.get('end_time', 0):.2f}s")
-
-    repair_instruction = f"""你上次的响应存在结构问题，需要纠正。问题：{error_reason}
-
-纠正要求：
-1. 保留已有 title/hook/body/cta 及已正确填写的字段，只补齐或修正结构问题。
-2. 每个参考镜头恰好一条 narration_segment，不能多也不能少。
-3. 输出完整 JSON，不输出解释或 Markdown。
-4. subject_action 必须是可拍摄的具体动作（如"人物右手拿起产品展示""镜头从远推近产品"）。
-5. product_state 必须说明目标产品在画面中的数量、位置、展示/使用状态及外观保持要求。
-6. visual_change 必须描述镜头开始到结束的可见变化（如"产品从包装中取出到手持展示"）。
-7. 不得把台词/口播复制到视觉字段。
-8. 不得虚构用户未提供的产品事实。
-
-参考镜头ID和时间段：
-{chr(10).join(ref_lines)}
-
-第一次返回的JSON（在此基础上补齐缺失字段）：
-{json.dumps(first_response_json, ensure_ascii=False, indent=2)}
-
-输出完整 JSON，包含 title、hook、body、cta 和 narration_segments（每镜一条，含全部字段）。"""
-
-    return repair_instruction
-
-
-def rewrite_script(reference_shots, product_brief, visual_brief="", audience="", cta="", style_preferences=None,
-                    product_image_paths=None):
-    """完全重写新脚本，保留参考视频结构但换新产品内容。
-
-    发给 Gemini 的上下文包含：
-    - 每镜的 AI 拆解画面描述（visual_summary）+ 景别 + 运镜
-    - 产品信息（标题、卖点）
-    - 产品白底图（多模态，Gemini 可看到产品外观）
-
-    允许一次有界格式纠正：第一次校验失败时，携带错误信息发送一次纠正请求，
-    第二次响应重新执行原有全部严格校验。最多两次 Gemini POST。
-
-    返回 {"status": "ok", "rewritten_script": RewrittenScript} 或
-          {"status": "failed", "reason": "..."}。
-    """
-    if not _gemini_available():
-        return {"status": "failed", "reason": "Gemini 未配置，无法进行脚本重写"}
-
-    if not reference_shots:
-        return {"status": "failed", "reason": "参考分镜为空，无法重写脚本"}
-
-    api_key = _gemini_api_key()
-    base_url = _gemini_base_url()
-    model = _model()
-
-    shot_lines = []
-    for shot in reference_shots:
-        visual = shot.get("visual_summary", "") or ""
-        line = (
-            f"镜头{shot.get('shot_id', '')}｜{shot.get('start_time', 0):.2f}-{shot.get('end_time', 0):.2f}s｜"
-            f"时长{shot.get('duration', 0):.2f}s｜景别:{shot.get('shot_size', '')}｜"
-            f"运镜:{shot.get('camera_movement', '')}｜功能:{shot.get('shot_function', '')}"
-        )
-        if visual:
-            line += f"｜AI拆解画面：{visual}"
-        shot_lines.append(line)
-    shot_context = "\n".join(shot_lines)
-
-    product_text = json.dumps(product_brief.to_dict() if isinstance(product_brief, ProductBrief) else product_brief,
-                              ensure_ascii=False, indent=2)
-
-    extra_lines = []
-    if visual_brief:
-        extra_lines.append(f"画面描述：{visual_brief}")
-    if audience:
-        extra_lines.append(f"目标受众：{audience}")
-    if cta:
-        extra_lines.append(f"CTA 要求：{cta}")
-    if style_preferences:
-        extra_lines.append(f"风格偏好：{json.dumps(style_preferences, ensure_ascii=False)}")
-    extra_text = "\n".join(extra_lines)
-
-    user_text = f"{_SCRIPT_REWRITE_PROMPT}\n\n参考视频镜头结构（含AI拆解画面描述）：\n{shot_context}\n\n产品信息：\n{product_text}"
-    if extra_text:
-        user_text += f"\n\n{extra_text}"
-
-    # 构建多模态消息：产品白底图 + 文本提示
-    content_parts = []
-    for img_path in (product_image_paths or []):
-        if img_path and os.path.isfile(img_path):
-            try:
-                data_url = _file_to_data_url(img_path)
-                content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
-            except Exception:
-                pass
-    content_parts.append({"type": "text", "text": user_text})
-    messages = [{"role": "user", "content": content_parts}]
-
-    # ── 第一次 Gemini 请求 ──
-    script_data, err = _call_gemini_script(messages, api_key, base_url, model, request_desc="脚本重写")
-    if not script_data:
-        return {"status": "failed", "reason": err}
-
-    ok, reason = _validate_script_response(script_data, reference_shots)
-
-    if ok:
-        script = RewrittenScript.from_dict(script_data)
-        return {"status": "ok", "rewritten_script": script}
-
-    # ── 一次有界格式纠正 ──
-    repair_prompt = _build_repair_prompt(script_data, reference_shots, reason)
-    messages.append({"role": "assistant", "content": json.dumps(script_data, ensure_ascii=False)})
-    messages.append({"role": "user", "content": repair_prompt})
-
-    script_data2, err2 = _call_gemini_script(messages, api_key, base_url, model, request_desc="脚本纠正")
-    if not script_data2:
-        return {"status": "failed", "reason": f"脚本纠正失败：{err2}"}
-
-    ok2, reason2 = _validate_script_response(script_data2, reference_shots)
-
-    if ok2:
-        script = RewrittenScript.from_dict(script_data2)
-        return {"status": "ok", "rewritten_script": script}
-
-    return {"status": "failed", "reason": f"脚本重写两次校验均失败（最终原因：{reason2}）"}
-
-
-# ── 逐镜计划构建 ──────────────────────────────────────────────
-
-def build_shot_plans(reference_shots, rewritten_script, product_brief):
-    """从参考分析 + 重写脚本 + 产品理解，构建逐镜执行计划。
-
-    每个 shot_plan 包含全部必填字段，generation_mode=rebuild。
-    视觉字段（new_scene_description, subject_action, product_state, shot_size, composition,
-    camera_movement, transition, visual_change）来自重写脚本的 narration_segments，
-    不照抄参考镜头旧字段。参考镜头仅提供时间、结构角色和节奏信息。
-    """
-    # seg_map 用 str(id) 规范化键，兼容参考镜头 int ID 与 Gemini 返回 str ID
-    seg_map = {}
-    if isinstance(rewritten_script, RewrittenScript):
-        for seg in rewritten_script.narration_segments:
-            seg_map[str(seg.shot_id)] = seg
-    elif isinstance(rewritten_script, dict):
-        for seg in rewritten_script.get("narration_segments", []):
-            seg_map[str(seg.get("shot_id", ""))] = seg
-
-    brief = product_brief.to_dict() if isinstance(product_brief, ProductBrief) else (product_brief or {})
-    required_elements = brief.get("required_elements", [])
-    forbidden_elements = brief.get("forbidden_elements", [])
-
-    shot_plans = []
-    for shot in reference_shots:
-        sid = shot.get("shot_id", "")
-        start = shot.get("start_time", 0)
-        end = shot.get("end_time", 0)
-        duration = shot.get("duration", round(end - start, 2))
-
-        seg = seg_map.get(str(sid))
-        if isinstance(seg, NarrationSegment):
-            dialogue = seg.dialogue
-            subtitle = seg.subtitle
-            new_scene = seg.new_scene_description
-            subject_action = seg.subject_action
-            product_state = seg.product_state
-            shot_size = seg.shot_size
-            composition = seg.composition
-            camera_movement = seg.camera_movement
-            transition = seg.transition or "cut"
-            visual_change = seg.visual_change
-        elif isinstance(seg, dict):
-            dialogue = seg.get("dialogue", "")
-            subtitle = seg.get("subtitle", "")
-            new_scene = seg.get("new_scene_description", "")
-            subject_action = seg.get("subject_action", "")
-            product_state = seg.get("product_state", "")
-            shot_size = seg.get("shot_size", "")
-            composition = seg.get("composition", "")
-            camera_movement = seg.get("camera_movement", "")
-            transition = seg.get("transition", "cut")
-            visual_change = seg.get("visual_change", "")
-        else:
-            dialogue = ""
-            subtitle = ""
-            new_scene = ""
-            subject_action = ""
-            product_state = ""
-            shot_size = ""
-            composition = ""
-            camera_movement = ""
-            transition = "cut"
-            visual_change = ""
-
-        # 构建图片提示词：新产品场景 + 产品外观 + 必须元素（不含运镜）
-        image_prompt_parts = [
-            "9:16竖屏电商短视频画面",
-            f"景别：{shot_size or '中景'}",
-            f"构图：{composition or '居中'}",
-        ]
-        if new_scene:
-            image_prompt_parts.append(f"画面内容：{new_scene}")
-        if brief.get("appearance"):
-            image_prompt_parts.append(f"产品外观：{brief['appearance']}")
-        if required_elements:
-            image_prompt_parts.append(f"必须包含：{', '.join(required_elements)}")
-        image_prompt = "；".join(image_prompt_parts)
-
-        # 构建视频提示词：锚点图 + 首态→动作变化→尾态 + 主体动作 + 产品状态 + 运镜 + 稳定性
-        video_prompt_parts = [
-            "基于锚点图生成 5 秒 9:16 竖屏视频",
-        ]
-        if visual_change:
-            video_prompt_parts.append(f"画面变化：{visual_change}")
-        if subject_action:
-            video_prompt_parts.append(f"主体动作：{subject_action}")
-        if product_state:
-            video_prompt_parts.append(f"产品状态：{product_state}")
-        if camera_movement:
-            video_prompt_parts.append(f"运镜：{camera_movement}")
-        video_prompt_parts.append("保持产品外观一致性，画面稳定无闪烁")
-        video_prompt = "；".join(video_prompt_parts)
-
-        plan = {
-            "shot_id": sid,
-            "start": round(start, 2),
-            "end": round(end, 2),
-            "duration": round(duration, 2),
-            "shot_role": shot.get("shot_function", ""),
-            "new_scene_description": new_scene,
-            "dialogue": dialogue,
-            "subtitle": subtitle,
-            "subject_action": subject_action,
-            "product_state": product_state,
-            "shot_size": shot_size,
-            "composition": composition,
-            "camera_movement": camera_movement,
-            "transition": transition,
-            "visual_change": visual_change,
-            "image_prompt": image_prompt,
-            "video_prompt": video_prompt,
-            "image_negative": ", ".join(forbidden_elements) if forbidden_elements else "",
-            "video_negative": ", ".join(forbidden_elements) if forbidden_elements else "",
-            "generation_mode": GEN_MODE_REBUILD,
-            "status": "pending",
-            "selected_product_asset_id": "",  # 多产品图时由前端选择，单图自动选中
-            "anchor_asset_id": "",
-            "anchor_version": 0,
-            "video_asset_id": "",
-            "video_version": 0,
-            "task_id": "",
-            "reference_frames": {
-                "first": shot.get("first_frame_url", ""),
-                "middle": shot.get("middle_frame_url", ""),
-                "last": shot.get("last_frame_url", ""),
-            },
-        }
-        shot_plans.append(plan)
-
-    return shot_plans
-
-
-# ── 从 storyboard 构建 reference_shots ──────────────────────
-
 def _build_reference_shots_from_storyboard(storyboard):
-    """从拆解结果构建 reference_shots，供 rewrite_script / build_shot_plans 使用。
+    """从 storyboard 构建 reference_shots，供 _generate_shot_prompts_with_gemini 使用。
 
-    不做三帧分析，直接映射拆解节点已有的字段。
+    不做三帧分析，直接映射拆解结果已有的字段。
     """
     reference_shots = []
     for shot in storyboard:
@@ -832,72 +201,38 @@ def _build_reference_shots_from_storyboard(storyboard):
     return reference_shots
 
 
-# ── 从用户输入构建最小 ProductBrief ──────────────────────────
+_PROMPT_GEN_INSTRUCTION = """你是专业电商短视频导演。根据参考视频的拆解画面描述和产品信息，为每个镜头生成可直接用于AI视频生成的提示词。
 
-def _build_product_brief_from_input(product_title, product_copy, visual_brief=""):
-    """从用户填写的标题/文案构建最小 ProductBrief，不调 Gemini。"""
-    selling_points = []
-    if product_copy:
-        selling_points = [s.strip() for s in product_copy.split("；") if s.strip()]
-        if not selling_points:
-            selling_points = [product_copy.strip()]
-    return ProductBrief(
-        category="",
-        identity="",
-        appearance=product_title.strip(),
-        selling_points=selling_points,
-        usage="",
-        target_audience="",
-        required_elements=[],
-        forbidden_elements=[],
-        visual_direction=visual_brief or "",
-    )
+要求：
+1. 每个镜头生成完整的视频提示词（video_prompt），包含：主体、动作、场景、景别、运镜、光线、风格。
+2. video_prompt 必须是中文，可直接提交给视频生成模型。
+3. 每个镜头全程保持自然运动，结尾不得定格、停顿或减速。最后1秒动作必须与下一镜头衔接，保持连续性。
+4. 产品约束：严格遵循产品参考图的外观，不得改变产品形态、颜色、材质。
+5. new_scene_description 是该镜头的新画面场景描述。
+6. subject_action 是主体动作描述。
+7. product_state 是产品在该镜头中的状态（展示中/使用中/佩戴中/特写等）。
+
+输出严格 JSON 数组，每个元素包含以下字段：
+{"shot_id": "与参考镜头一致的ID", "video_prompt": "完整视频提示词", "new_scene_description": "新画面描述", "subject_action": "主体动作", "product_state": "产品状态", "shot_size": "景别", "composition": "构图", "camera_movement": "运镜", "transition": "转场方式", "visual_change": "视觉变化"}
+
+只输出纯 JSON 数组，不要 Markdown，不要说明文字。"""
 
 
-# ── Gemini 直接生成逐镜提示词 ─────────────────────────────
+_PROMPT_GEN_INSTRUCTION_NO_IMAGE = """你是专业电商短视频导演。根据参考视频的拆解画面描述，为每个镜头生成可直接用于AI视频生成的提示词。
 
-_PROMPT_GEN_INSTRUCTION = """你收到每个镜头的AI拆解画面描述和用户上传的产品图及产品标题。
+要求：
+1. 每个镜头生成完整的视频提示词（video_prompt），包含：主体、动作、场景、景别、运镜、光线、风格。
+2. video_prompt 必须是中文，可直接提交给视频生成模型。
+3. 每个镜头全程保持自然运动，结尾不得定格、停顿或减速。最后1秒动作必须与下一镜头衔接，保持连续性。
+4. 没有产品参考图，根据拆解描述如实还原原画面内容，不得臆造产品外观。
+5. new_scene_description 是该镜头的新画面场景描述。
+6. subject_action 是主体动作描述。
+7. product_state 是产品在该镜头中的状态（展示中/使用中/佩戴中/特写等）。
 
-你的唯一任务：把每个镜头的拆解画面描述里的原产品替换为新产品，其他一切内容逐字保留。
+输出严格 JSON 数组，每个元素包含以下字段：
+{"shot_id": "与参考镜头一致的ID", "video_prompt": "完整视频提示词", "new_scene_description": "新画面描述", "subject_action": "主体动作", "product_state": "产品状态", "shot_size": "景别", "composition": "构图", "camera_movement": "运镜", "transition": "转场方式", "visual_change": "视觉变化"}
 
-绝对规则：
-1. 把拆解描述原文复制到 video_prompt 字段
-2. 在复制的内容里，找到原产品的描述（名称、材质、颜色等），替换为新产品的名称和外观
-3. 新产品外观根据用户上传的产品图描述（颜色、材质、形态）
-4. 场景、建筑、人物、服装、光线、构图、运镜、氛围——全部逐字保留，不许改一个字
-5. 不许简化、不许压缩、不许新增任何内容
-6. 原文有几句话，输出就必须有几句话
-
-产品展示状态约束（重要）：
-- 如果原画面中产品是佩戴在身上的（如手串戴在手腕上），提示词必须明确写"新产品已经自然佩戴在人物手腕上，不是在移动或飘浮"
-- 如果原画面中产品是手持的，提示词必须明确写"新产品已经在人物手中，不是在飘浮或移动"
-- 如果原画面中产品是放置的，提示词必须明确写"新产品已经稳定放置在原位置"
-- 产品不能出现从画面外飞入、打转、飘浮等不自然运动
-- 产品必须从头到尾保持在原画面中相同的位置和状态
-
-脚本部分：
-- title：产品标题
-- hook：钩子文案
-- body：正文文案
-- cta：行动号召
-
-输出严格 JSON：
-{
-  "title": "产品标题",
-  "hook": "钩子文案",
-  "body": "正文文案",
-  "cta": "行动号召文案",
-  "shots": [
-    {
-      "shot_id": "与参考镜头一致的ID",
-      "video_prompt": "拆解原文逐字复制，只把原产品替换为新产品，强调产品已稳定佩戴/手持/放置",
-      "new_scene_description": "拆解原文",
-      "subject_action": "原文中的人物动作",
-      "product_state": "新产品外观描述+佩戴/展示状态",
-      "visual_change": "原文中的画面变化"
-    }
-  ]
-}"""
+只输出纯 JSON 数组，不要 Markdown，不要说明文字。"""
 
 
 def _generate_shot_prompts_with_gemini(reference_shots, product_title, product_copy,
@@ -940,7 +275,7 @@ def _generate_shot_prompts_with_gemini(reference_shots, product_title, product_c
         product_lines.append(f"画面描述：{visual_brief}")
     product_text = "\n".join(product_lines)
 
-    # 多模态：产品白底图 + 文本
+    # 多模态：有产品图时附带，无产品图时纯文本
     content_parts = []
     for img_path in (product_image_paths or []):
         if img_path and os.path.isfile(img_path):
@@ -949,7 +284,11 @@ def _generate_shot_prompts_with_gemini(reference_shots, product_title, product_c
                 content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
             except Exception:
                 pass
-    content_parts.append({"type": "text", "text": _PROMPT_GEN_INSTRUCTION})
+    if not product_image_paths:
+        # 无产品图：修改指令，不约束产品外观
+        content_parts.append({"type": "text", "text": _PROMPT_GEN_INSTRUCTION_NO_IMAGE})
+    else:
+        content_parts.append({"type": "text", "text": _PROMPT_GEN_INSTRUCTION})
     content_parts.append({"type": "text", "text": f"\n以下是每个镜头的AI拆解画面描述（原文，不得简化）：\n{shot_context}"})
     content_parts.append({"type": "text", "text": f"\n产品信息：\n{product_text}"})
 
@@ -1025,37 +364,6 @@ def _generate_shot_prompts_with_gemini(reference_shots, product_title, product_c
         return {"status": "failed", "reason": f"提示词生成失败: {_safe_error_message(error, api_key)}"}
 
 
-def compose_full_video_prompt(shot_plans, product_title="", product_copy="", visual_brief=""):
-    """将已确认的逐镜方案合并为一个整片生成提示词。
-
-    时间段只表示参考节奏与叙事顺序；Provider 仍按其支持的时长档位生成，
-    整片生成后再以实际成片重新拆镜。
-    """
-    lines = [
-        "生成一条连续的9:16竖屏电商短视频，所有时间段组成同一条完整成片。",
-        f"目标产品：{product_title or '严格依据上传的产品参考图'}。",
-        f"产品信息：{product_copy or '不添加未提供的产品事实'}。",
-        f"全片视觉要求：{visual_brief or '保持参考片的节奏、构图逻辑与光影语法'}。",
-        "产品的数量、结构、材质、配件、包装和外观只能依据上传产品图；不得出现原视频旧产品、旧文字、旧标识或任何残留。",
-        "镜头之间保持产品外观、数量、尺寸比例、光线方向和空间关系连续，无多余肢体、畸形手部、突变或闪烁。",
-        "以下是按参考节奏编排的完整分镜：",
-    ]
-    for index, shot in enumerate(shot_plans or [], 1):
-        start = float(shot.get("start", 0) or 0)
-        end = float(shot.get("end", start) or start)
-        lines.extend([
-            f"[{start:.2f}s-{end:.2f}s｜镜头{shot.get('shot_id', index)}]",
-            f"场景：{shot.get('new_scene_description', '')}",
-            f"主体动作：{shot.get('subject_action', '')}",
-            f"产品状态：{shot.get('product_state', '')}",
-            f"景别与构图：{shot.get('shot_size', '')}；{shot.get('composition', '')}",
-            f"运镜与转场：{shot.get('camera_movement', '')}；{shot.get('transition', 'cut')}",
-            f"画面变化：{shot.get('visual_change', '')}",
-            f"执行提示词：{shot.get('video_prompt', '')}",
-        ])
-    return "\n".join(lines).strip()
-
-
 # ── 主入口：构建 rebuild 计划 ────────────────────────────────
 
 def build_rebuild_plan(
@@ -1073,12 +381,12 @@ def build_rebuild_plan(
     options=None,
     work_dir="",
 ):
-    """一键复刻主入口：详细拆解 + 产品图/卖点 → 新分镜 → 整片提示词。
+    """一键复刻主入口：详细拆解 + 产品图/卖点 → 新分镜 → 逐镜生成。
 
     流程：
     1. 从 storyboard 构建 reference_shots（不做三帧分析）
     2. 调 Gemini 生成完整脚本和每镜新画面/视频提示词（一次调用）
-    3. 按时间段合并为单个 full_video_prompt，供一次整片生成
+    3. 组装计划分镜（此阶段不生成图片或单镜视频）
 
     不经过 rewrite_script / narration_segments 那一层。
 
@@ -1088,8 +396,7 @@ def build_rebuild_plan(
     if not storyboard:
         return {"status": "failed", "reason": "分镜数据为空", "stage": "input_validation"}
     product_image_paths = [str(p) for p in (product_image_paths or []) if p]
-    if not product_image_paths:
-        return {"status": "failed", "reason": "必须提供至少一张产品图", "stage": "input_validation"}
+    # 产品图可选：有产品图时作为参考，无产品图时纯文生视频
     if not product_title.strip():
         return {"status": "failed", "reason": "必须填写产品标题", "stage": "input_validation"}
 
@@ -1112,7 +419,7 @@ def build_rebuild_plan(
         sid = _normalize_shot_id(gs.get("shot_id", ""))
         gemini_map[sid] = gs
 
-    _default_product_ref = product_image_paths[0] if product_image_paths else ""
+    _default_product_ref = product_image_paths[0] if product_image_paths else ""  # 可为空
 
     shot_plans = []
     for shot in reference_shots:
@@ -1184,7 +491,7 @@ def build_rebuild_plan(
             "product_state": sp["product_state"],
             "transition": sp["transition"],
             "visual_change": sp.get("visual_change", ""),
-            "reason": "一键复刻：计划分镜将合并为一个整片生成任务",
+            "reason": "一键复刻：逐镜生成视频",
             "positive_target": sp["video_prompt"],
             "negative_constraints": [],
             "estimated_task_count": 0,

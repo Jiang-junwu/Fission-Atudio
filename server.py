@@ -45,7 +45,6 @@ CANVAS_ASSET_DIR = OUTPUT_DIR / "canvas_assets"
 CANVAS_TEMPLATE_DIR = TEMP_DIR / "canvas_templates"
 CANVAS_LIBRARY_DIR = TEMP_DIR / "canvas_library"
 CANVAS_SHOT_JOB_DIR = TEMP_DIR / "canvas_shot_jobs"
-CANVAS_REBUILD_FULL_JOB_DIR = TEMP_DIR / "canvas_rebuild_full_jobs"
 QIANCHUAN_CONFIG_FILE = TEMP_DIR / "qianchuan_config.json"
 QIANCHUAN_VIDEO_API = "https://api.oceanengine.com/open_api/v1.0/qianchuan/video/get/"
 MAX_VIDEO_SIZE = 500 * 1024 * 1024
@@ -70,15 +69,13 @@ CANVAS_WORKBENCH_DIR = TEMP_DIR / "canvas_workbench"
 CANVAS_WORKBENCH_JOB_DIR = TEMP_DIR / "canvas_workbench_jobs"
 WORKFLOW_DIR = TEMP_DIR / "workflows"
 WORKFLOW_RUN_DIR = TEMP_DIR / "workflow_runs"
-for d in [TEMP_DIR, OUTPUT_DIR, VIDEO_DIR, IMAGE_DIR, FISSION_PLAN_DIR, FISSION_JOB_DIR, CANVAS_PROJECT_DIR, CANVAS_ASSET_DIR, CANVAS_TEMPLATE_DIR, CANVAS_LIBRARY_DIR, CANVAS_SHOT_JOB_DIR, CANVAS_REBUILD_FULL_JOB_DIR, CANVAS_WORKBENCH_DIR, CANVAS_WORKBENCH_JOB_DIR, WORKFLOW_DIR, WORKFLOW_RUN_DIR]:
+for d in [TEMP_DIR, OUTPUT_DIR, VIDEO_DIR, IMAGE_DIR, FISSION_PLAN_DIR, FISSION_JOB_DIR, CANVAS_PROJECT_DIR, CANVAS_ASSET_DIR, CANVAS_TEMPLATE_DIR, CANVAS_LIBRARY_DIR, CANVAS_SHOT_JOB_DIR, CANVAS_WORKBENCH_DIR, CANVAS_WORKBENCH_JOB_DIR, WORKFLOW_DIR, WORKFLOW_RUN_DIR]:
     d.mkdir(parents=True, exist_ok=True)
 
 RENDER_TASKS = {}
 RENDER_JOB_LOCK = threading.RLock()
 SHOT_JOBS = {}
 SHOT_JOB_LOCK = threading.RLock()
-REBUILD_FULL_JOBS = {}
-REBUILD_FULL_JOB_LOCK = threading.RLock()
 WORKFLOW_LOCK = threading.RLock()
 WORKFLOW_RUN_LOCK = threading.RLock()
 
@@ -212,7 +209,6 @@ async def no_cache_static(request: Request, call_next):
     if request.url.path.startswith("/static/canvas/") and (request.url.path.endswith(".js") or request.url.path.endswith(".css")):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return response
-
 
 
 @app.get("/api/capabilities")
@@ -1427,29 +1423,13 @@ async def analyze_video(video_path: str = Form(default=""), file: UploadFile = F
 
 
 # ============================================================
-# 模块 C：AI Prompt 提取
-# ============================================================
-@app.post("/api/extract_prompt")
-async def extract_prompt(storyboard: str = Form(...)):
-    await asyncio.sleep(0.5)
-    prompts = [
-        "Close-up shot of a premium product, fast push-in, soft studio lighting, 3s, 9:16",
-        "Medium shot, person using product in cozy home, slow pan, warm light, 3s, 9:16",
-        "Wide shot, full product with text overlay, static camera, 4s, 9:16",
-        "Extreme close-up, circular orbit, dramatic lighting, 3s, 9:16",
-        "Medium shot, quick push-pull, CTA text overlay, 2s, 9:16",
-    ]
-    return {"status": "ok", "prompts": prompts}
-
-
-# ============================================================
 # 模块 H2：六种镜头级裂变策略
 # ============================================================
 def _canonical_strategy_list():
     """唯一权威策略列表 helper。/api/fission/strategies 与 /api/canvas/strategies 复用。"""
     from modules.fission import STRATEGIES
     _needs_image = {"replace": True, "material": True, "avatar": True,
-                     "hook": False, "remix": False, "expand": False, "rebuild": True}
+                     "hook": False, "remix": False, "expand": False, "rebuild": False}
     # rebuild（一键复刻）排在第一位
     _order = ["rebuild", "replace", "material", "avatar", "hook", "remix", "expand"]
     items = [
@@ -1616,8 +1596,7 @@ async def create_fission_plan(
         if strategy == "rebuild":
             if not storyboard_data or not len(storyboard_data):
                 return {"status": "error", "message": "一键复刻必须有有效拆解结果"}
-            if not product_image_paths:
-                return {"status": "error", "message": "一键复刻必须连接至少一张产品图"}
+            # 产品图可选：有则参考，无则纯文生视频
             if not product_title.strip():
                 return {"status": "error", "message": "一键复刻必须填写产品标题"}
 
@@ -1777,21 +1756,6 @@ def _compute_rebuild_plan_hash(plan):
         "hook": script.get("hook", ""),
         "body": script.get("body", ""),
         "cta": script.get("cta", ""),
-        "narration_segments": sorted(
-            [{"shot_id": str(s.get("shot_id", "")),
-              "dialogue": s.get("dialogue", ""),
-              "subtitle": s.get("subtitle", ""),
-              "new_scene_description": s.get("new_scene_description", ""),
-              "subject_action": s.get("subject_action", ""),
-              "product_state": s.get("product_state", ""),
-              "shot_size": s.get("shot_size", ""),
-              "composition": s.get("composition", ""),
-              "camera_movement": s.get("camera_movement", ""),
-              "transition": s.get("transition", ""),
-              "visual_change": s.get("visual_change", "")}
-             for s in (script.get("narration_segments") or [])],
-            key=lambda x: x.get("shot_id", "")
-        ),
     }, ensure_ascii=False, sort_keys=True)
     # 规范化 shot_plans：包含所有影响生成的字段
     shots_norm = json.dumps(sorted(
@@ -1819,9 +1783,7 @@ def _compute_rebuild_plan_hash(plan):
         "dubbing": audio_policy.get("dubbing", ""),
         "subtitle": audio_policy.get("subtitle", ""),
     }, ensure_ascii=False, sort_keys=True)
-    full_video_norm = str(plan.get("full_video_prompt", ""))
-    pipeline_norm = str(plan.get("rebuild_pipeline", ""))
-    combined = script_norm + "|" + shots_norm + "|" + full_video_norm + "|" + pipeline_norm + "|" + audio_norm
+    combined = script_norm + "|" + shots_norm + "|" + audio_norm
     return _hashlib.sha256(combined.encode("utf-8")).hexdigest()
 
 
@@ -1900,50 +1862,8 @@ def _apply_rebuild_edits(plan, rewritten_script, shot_plans_edit, strict_full=Fa
     # P1-3: 原子化 — 深拷贝校验成功后才写回
     plan_copy = _copy_mod.deepcopy(plan)
 
-    # P0-3: 校验 rewritten_script.narration_segments（仅在传入且非空时校验）
     if rewritten_script and isinstance(rewritten_script, dict):
         existing_script = plan_copy.get("rewritten_script") or {}
-        # 先检查 narration_segments（新流程不使用 narration_segments，跳过空值）
-        _segs_value = rewritten_script.get("narration_segments")
-        if _segs_value is not None and "narration_segments" in rewritten_script:
-            existing_plans_for_check = plan_copy.get("shot_plans") or []
-            existing_ids_for_check = set(str(sp.get("shot_id", "")) for sp in existing_plans_for_check)
-            segs = _segs_value or []
-            if not isinstance(segs, list):
-                return False, "narration_segments 必须是数组"
-            seg_ids = set()
-            for seg in segs:
-                sid = str(seg.get("shot_id", ""))
-                if not sid:
-                    return False, "narration_segments 中存在缺少 shot_id 的段落"
-                if sid in seg_ids:
-                    return False, f"narration_segments 中 shot_id={sid} 重复"
-                seg_ids.add(sid)
-                if sid not in existing_ids_for_check:
-                    return False, f"narration_segments 中 shot_id={sid} 不存在于计划中"
-                # 校验时间段（与 shot_plans 中对应镜头一致）
-                orig_sp = None
-                for sp in existing_plans_for_check:
-                    if str(sp.get("shot_id", "")) == sid:
-                        orig_sp = sp
-                        break
-                if orig_sp:
-                    if "start" in seg and abs(float(seg.get("start", 0)) - float(orig_sp.get("start", 0))) > 0.01:
-                        return False, f"narration_segments 中 shot_id={sid} 时间段不一致"
-                    if "end" in seg and abs(float(seg.get("end", 0)) - float(orig_sp.get("end", 0))) > 0.01:
-                        return False, f"narration_segments 中 shot_id={sid} 时间段不一致"
-                # strict_full 时校验每条视觉字段非空
-                if strict_full:
-                    _req_visual = ["new_scene_description", "subject_action", "product_state",
-                                   "shot_size", "composition", "camera_movement", "visual_change"]
-                    missing_vf = [f for f in _req_visual if not str(seg.get(f, "")).strip()]
-                    if missing_vf:
-                        return False, f"narration_segments 中 shot_id={sid} 缺少视觉字段：{missing_vf}"
-            if strict_full and seg_ids != existing_ids_for_check:
-                missing = existing_ids_for_check - seg_ids
-                return False, f"narration_segments 缺少镜头：{sorted(missing)}"
-            if strict_full and len(segs) != len(existing_plans_for_check):
-                return False, f"narration_segments 数量不一致：提交{len(segs)}，计划{len(existing_plans_for_check)}"
         existing_script.update(rewritten_script)
         plan_copy["rewritten_script"] = existing_script
 
@@ -2007,12 +1927,6 @@ def _apply_rebuild_edits(plan, rewritten_script, shot_plans_edit, strict_full=Fa
             # P0-3: 只更新允许编辑的字段（完整列表）
             for field in _editable_fields:
                 if field in edit:
-                    # full_video_v2 的产品图为服务端已解析的私有路径；
-                    # public_plan 不把路径传给前端，因此空值不得覆盖已选产品图。
-                    if (field == "selected_product_asset_id"
-                            and plan_copy.get("rebuild_pipeline") == "full_video_v2"
-                            and not str(edit.get(field, "")).strip()):
-                        continue
                     orig[field] = edit[field]
             # 同步 timeline 中的对应字段
             if sid in timeline_map:
@@ -2044,18 +1958,6 @@ def _apply_rebuild_edits(plan, rewritten_script, shot_plans_edit, strict_full=Fa
                 if "visual_change" in edit:
                     ts["visual_change"] = edit["visual_change"]
 
-    # 整片提示词是逐镜可编辑字段的确定性派生值，任何保存/确认都重新组装。
-    if plan_copy.get("rebuild_pipeline") == "full_video_v2":
-        from modules.rebuild import compose_full_video_prompt
-        plan_copy["full_video_prompt"] = compose_full_video_prompt(
-            plan_copy.get("shot_plans") or [],
-            product_title=plan_copy.get("product_context", ""),
-            product_copy=str(plan_copy.get("product_copy", "")),
-            visual_brief=str(plan_copy.get("visual_brief", "")),
-        )
-        if plan_copy.get("variants"):
-            plan_copy["variants"][0]["full_prompt"] = plan_copy["full_video_prompt"]
-
     # P1-3: 校验成功，写回原 plan
     # P0-3 strict_full: 对合并后的最终 canonical plan 做一次统一完整校验
     if strict_full:
@@ -2075,8 +1977,7 @@ def _validate_final_canonical_plan(plan_copy):
     """
     _req_visual = ["new_scene_description", "subject_action", "product_state",
                    "shot_size", "composition", "camera_movement", "visual_change"]
-    is_full_video = plan_copy.get("rebuild_pipeline") == "full_video_v2"
-    _req_exec = ["video_prompt"] if is_full_video else ["image_prompt", "video_prompt", "selected_product_asset_id"]
+    _req_exec = ["video_prompt", "selected_product_asset_id"]
 
     # 最终 shot_plans 校验
     final_shots = plan_copy.get("shot_plans") or []
@@ -2105,58 +2006,6 @@ def _validate_final_canonical_plan(plan_copy):
     final_script = plan_copy.get("rewritten_script")
     if not isinstance(final_script, dict):
         return False, "rewritten_script 必须是对象"
-
-    # narration_segments 仅在字段存在时校验（新流程不使用该字段）
-    if "narration_segments" in final_script:
-        segs = final_script.get("narration_segments")
-        if segs is None:
-            pass  # null 等同于不存在，跳过
-        elif not isinstance(segs, list):
-            return False, "narration_segments 必须是数组"
-        else:
-            # narration_segments 与 shot_plans 一一对应
-            if len(segs) != len(final_shots):
-                return False, f"narration_segments 数量({len(segs)})与 shot_plans 数量({len(final_shots)})不一致"
-
-            seg_ids = set()
-            for seg in segs:
-                sid = str(seg.get("shot_id", ""))
-                if not sid:
-                    return False, "narration_segments 中存在空 shot_id"
-                if sid in seg_ids:
-                    return False, f"narration_segments 中 shot_id={sid} 重复"
-                seg_ids.add(sid)
-
-            if seg_ids != shot_ids:
-                missing_in_segs = shot_ids - seg_ids
-                missing_in_shots = seg_ids - shot_ids
-                parts = []
-                if missing_in_segs:
-                    parts.append(f"narration_segments 缺少 {sorted(missing_in_segs)}")
-                if missing_in_shots:
-                    parts.append(f"shot_plans 缺少 {sorted(missing_in_shots)}")
-                return False, "；".join(parts)
-
-            # 逐段校验：时间段一致 + 视觉字段非空
-            shot_map = {str(sp.get("shot_id", "")): sp for sp in final_shots}
-            for seg in segs:
-                sid = str(seg.get("shot_id", ""))
-                sp = shot_map.get(sid, {})
-                sp_start = float(sp.get("start", 0))
-                sp_end = float(sp.get("end", 0))
-                seg_start = float(seg.get("start", sp_start))
-                seg_end = float(seg.get("end", sp_end))
-                if abs(seg_start - sp_start) > 0.01 or abs(seg_end - sp_end) > 0.01:
-                    return False, f"narration_segments 中 shot_id={sid} 时间段与 shot_plans 不一致：{seg_start}-{seg_end} vs {sp_start}-{sp_end}"
-                missing_vf = [f for f in _req_visual if not str(seg.get(f, "")).strip()]
-                if missing_vf:
-                    return False, f"narration_segments 中 shot_id={sid} 缺少视觉字段：{missing_vf}"
-
-    if is_full_video:
-        if not str(plan_copy.get("full_video_prompt", "")).strip():
-            return False, "full_video_prompt 不能为空"
-        if not (plan_copy.get("product_image_paths") or []):
-            return False, "整片生成缺少服务端产品图"
 
     return True, ""
 
@@ -2187,73 +2036,10 @@ async def rebuild_update(plan_id: str, request: Request):
         plan.pop("confirmed_at", None)
 
         _save_fission_plan(plan)
-        is_full_video = plan.get("rebuild_pipeline") == "full_video_v2"
         return {
             "status": "ok",
             "message": "编辑已保存，需重新确认",
             "plan": public_plan(plan),
-        }
-    except Exception as error:
-        return {"status": "error", "message": str(error)}
-
-
-@app.post("/api/fission/plan/{plan_id}/rebuild_confirm")
-async def rebuild_confirm(plan_id: str, request: Request):
-    """一键复刻付费生成前确认：保存当前脚本/逐镜编辑内容并标记为已确认。
-    confirm 必须提交并校验完整 shot_plans，镜头数量、shot_id 集合、时间段均必须与计划一致。
-    确认后计算并持久化 confirmed_plan_hash 和 confirmed_at。
-    """
-    from modules.fission import public_plan
-
-    try:
-        plan = _load_fission_plan(plan_id)
-        if plan.get("strategy") != "rebuild":
-            return {"status": "error", "message": "该端点仅用于一键复刻（rebuild）计划确认"}
-
-        payload = json.loads((await request.body()).decode("utf-8")) if await request.body() else {}
-        confirmed = bool(payload.get("confirmed", False))
-        if not confirmed:
-            return {"status": "error", "message": "未确认，请在前端点击确认后再提交"}
-
-        rewritten_script = payload.get("rewritten_script")
-        shot_plans_edit = payload.get("shot_plans")
-
-        # confirm 时必须有完整 shot_plans
-        if not shot_plans_edit or not isinstance(shot_plans_edit, list):
-            return {"status": "error", "message": "确认时必须提交完整分镜方案（shot_plans）"}
-
-        success, err_msg = _apply_rebuild_edits(plan, rewritten_script, shot_plans_edit, strict_full=True)
-        if not success:
-            return {"status": "error", "message": err_msg}
-
-        # 计算并持久化确认快照哈希
-        plan["confirmed_plan_hash"] = _compute_rebuild_plan_hash(plan)
-        plan["confirmed_at"] = int(time.time())
-        plan["confirmation_status"] = "confirmed"
-
-        shot_count = len(plan.get("shot_plans", []))
-        script = plan.get("rewritten_script", {})
-        script_title = script.get("title", "") if isinstance(script, dict) else ""
-
-        _save_fission_plan(plan)
-
-        return {
-            "status": "ok",
-            "message": "已确认，可以开始生成",
-            "plan": public_plan(plan),
-            "confirmation": {
-                "confirmed": True,
-                "script_title": script_title,
-                "shot_count": shot_count,
-                "estimated_image_tasks": 0 if is_full_video else shot_count,
-                "estimated_video_tasks": 1 if is_full_video else shot_count,
-                "confirmed_plan_hash": plan["confirmed_plan_hash"],
-                "cost_warning": (
-                    "将调用 PicoSpark 提交1个整片视频任务，不生成锚点图；成片后本地回拆到剪辑工作台"
-                    if is_full_video else
-                    f"将调用 PicoSpark 生成约 {shot_count} 张锚点图和 {shot_count} 个分镜视频，会产生模型费用"
-                ),
-            },
         }
     except Exception as error:
         return {"status": "error", "message": str(error)}
@@ -2500,9 +2286,6 @@ def _gemini_status():
         return p.status()
     except Exception as e:
         return {"available": False, "reason": f"Gemini 初始化失败：{e}", "provider": "gemini", "model": ""}
-
-
-
 
 
 # ============================================================
@@ -2814,51 +2597,69 @@ async def _query_picospark_credits(token, user_id):
 
 
 # ============================================================
-# 软件更新检查（独立于源码仓库，不内置任何仓库凭证）
+# 软件更新检查（从远程 GitHub Releases latest.yml 读取，不依赖本地文件）
 # ============================================================
-APP_VERSION_FILE = TEMP_DIR / "app_version.json"
+GITHUB_RELEASES_LATEST_YML = "https://github.com/Jiang-junwu/Fission-Atudio/releases/latest/download/latest.yml"
+UPDATE_FEED_URL = "https://github.com/Jiang-junwu/Fission-Atudio/releases/latest/download/"
+
+_remote_version_cache = {"data": None, "fetched_at": 0}
+_REMOTE_VERSION_CACHE_TTL = 300
 
 
-def _load_app_version():
-    """读取当前应用版本和更新配置。由发布脚本写入。"""
-    if not APP_VERSION_FILE.is_file():
-        return {"version": "1.0.0", "min_supported": "1.0.0", "update_url": "", "message": ""}
+def _fetch_remote_version():
+    """从 GitHub Releases latest.yml 拉取最新版本信息。"""
+    import requests as _req
+    now = int(time.time())
+    if _remote_version_cache["data"] and now - _remote_version_cache["fetched_at"] < _REMOTE_VERSION_CACHE_TTL:
+        return _remote_version_cache["data"]
     try:
-        return json.loads(APP_VERSION_FILE.read_text(encoding="utf-8"))
+        resp = _req.get(GITHUB_RELEASES_LATEST_YML, timeout=10)
+        if resp.status_code != 200 or not resp.text:
+            return _remote_version_cache["data"]
+        version = ""
+        release_notes = ""
+        for line in resp.text.split("\n"):
+            line = line.strip()
+            if line.startswith("version:"):
+                version = line.split(":", 1)[1].strip()
+            elif line.startswith("releaseNotes:"):
+                release_notes = line.split(":", 1)[1].strip()
+        if version:
+            data = {"version": version, "release_notes": release_notes}
+            _remote_version_cache["data"] = data
+            _remote_version_cache["fetched_at"] = now
+            return data
     except Exception:
-        return {"version": "1.0.0", "min_supported": "1.0.0", "update_url": "", "message": ""}
+        pass
+    return _remote_version_cache["data"]
 
 
 @app.get("/api/update/check")
 async def check_update(request: Request):
-    """检查软件更新。需要用户已登录（OAuth 鉴权）。
-    返回最新版本、下载地址、最低支持版本和是否强制更新。
-    更新地址指向独立更新存储，不暴露源码仓库。"""
-    # 鉴权：必须已登录 PicoSpark
+    """检查软件更新。从 GitHub Releases latest.yml 读取版本，不依赖本地文件。"""
     auth = _load_auth_state()
     if auth.get("status") != "ok" or not auth.get("token"):
         return {"status": "error", "message": "请先登录后检查更新", "need_login": True}
 
-    ver = _load_app_version()
-    current_version = ver.get("version", "1.0.0")
-    min_supported = ver.get("min_supported", "1.0.0")
-    update_url = ver.get("update_url", "")
-    message = ver.get("message", "")
+    remote = _fetch_remote_version()
+    if not remote:
+        return {"status": "ok", "update": None}
 
-    # 从 Electron 客户端获取当前版本号
-    client_version = request.headers.get("X-App-Version", "")
+    latest_version = remote.get("version", "1.0.0")
+    release_notes = remote.get("release_notes", "")
+    client_version = request.headers.get("X-App-Version", "") or "1.0.0"
 
-    # 判断是否需要更新（简单版本比较）
-    has_update = _compare_versions(client_version, current_version) < 0 if client_version else True
-    force = _compare_versions(client_version, min_supported) < 0 if client_version else False
+    has_update = _compare_versions(client_version, latest_version) < 0
+    min_supported = "1.0.0"
+    force = _compare_versions(client_version, min_supported) < 0
 
     return {
         "status": "ok",
         "update": {
-            "version": current_version,
-            "update_url": update_url,
+            "version": latest_version,
+            "update_url": UPDATE_FEED_URL,
             "force": force,
-            "message": message,
+            "message": release_notes,
             "has_update": has_update,
         } if has_update else None,
     }
@@ -2903,7 +2704,8 @@ def _compare_versions(v1, v2):
         return 0
 
 
-
+@app.post("/api/material/generate_powder_reference")
+async def generate_powder_reference(
     source_material: str = Form(default=""),
     target_material: str = Form(default=""),
     target_state_label: str = Form(default=""),
@@ -2960,55 +2762,6 @@ def _compare_versions(v1, v2):
         return public_result
     except Exception as error:
         return {"status": "error", "message": str(error)}
-
-
-# ============================================================
-# 模块 I+J：画质增强 + 去重
-# ============================================================
-@app.post("/api/post_process")
-async def post_process(enhance: bool = Form(False), dedup: bool = Form(False), erase: bool = Form(False)):
-    steps = []
-    if enhance:
-        await asyncio.sleep(1)
-        steps.append("画质增强")
-    if dedup:
-        await asyncio.sleep(1)
-        steps.append("AI去重")
-    if erase:
-        await asyncio.sleep(1)
-        steps.append("无痕擦除")
-    return {"status": "ok", "message": f"后处理完成：{'、'.join(steps)}"}
-
-
-# ============================================================
-# 模块 K：AI 配音
-# ============================================================
-@app.post("/api/tts")
-async def tts(text: str = Form(...), language: str = Form("zh-CN"), voice: str = Form("female")):
-    await asyncio.sleep(1)
-    return {"status": "ok", "message": f"配音生成完成（{language}，{voice}）"}
-
-
-# ============================================================
-# 模块 L：字幕生成
-# ============================================================
-@app.post("/api/subtitle")
-async def subtitle(language: str = Form(...)):
-    await asyncio.sleep(1)
-    return {
-        "status": "ok",
-        "srt": "1\n00:00:00,000 --> 00:00:03,000\n别再乱买保温杯了！\n\n2\n00:00:03,000 --> 00:00:06,000\n出门喝不到热水？",
-    }
-
-
-# ============================================================
-# 模块 U：AI 助理
-# ============================================================
-@app.post("/api/assistant")
-async def assistant(message: str = Form(...)):
-    await asyncio.sleep(1)
-    reply = f"我理解您的需求：「{message}」\n\n已拆解为以下步骤：\n1. 导入视频\n2. AI拆解\n3. 生成视频\n4. 添加字幕\n\n请确认是否执行？"
-    return {"status": "ok", "reply": reply}
 
 
 # ============================================================
@@ -3314,7 +3067,6 @@ def _determine_shot_processing(shot, material_profile=None):
 async def canvas_strategies():
     """返回六种正式裂变策略 + auto_rewrite 主控能力（复用 canonical helper）。"""
     return {"status": "ok", "strategies": _canonical_strategy_list()}
-
 
 
 def _default_canvas_nodes():
@@ -4695,7 +4447,7 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
             "error": None,
         }
 
-    # 6. shot: 逐镜头生成（本轮使用 mock，不调用真实 PicoSpark）
+    # 6. shot: 逐镜头生成（调用真实 PicoSpark 视频）
     if node_type == "shot":
         wb_result = _wf_get_step_input(run_doc, step_id, "plan")
         if not wb_result or not wb_result.get("plan_id"):
@@ -4704,14 +4456,18 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
         plan = _load_fission_plan(plan_id) if plan_id else None
         if not plan:
             return {"status": "failed", "result": None, "error": "裂变计划不存在"}
-        # Mock：为每个 generate_replace 镜头创建一个 mock 视频资产
-        mock_assets = []
+        from modules.fission_renderer import render_single_shot
+        shot_assets = []
+        output_dir = CANVAS_SHOT_JOB_DIR / run_id / step_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        generate_clip, generate_multimodal_clip, _pm = _canvas_setup_providers(
+            plan, plan_id=plan_id, shot_id="wf", variant_id=1, output_dir=output_dir)
+        source_path = plan.get("source_video_path") or ""
         for variant in plan.get("variants", []):
             for seg in variant.get("timeline", []):
                 if seg.get("processing") != "generate_replace":
                     continue
                 shot_id = seg.get("shot_id", "")
-                # 幂等检查：同一 run_id + plan_id + shot_id 只创建一次
                 provenance_key = f"wf_shot:{run_id}:{plan_id}:{shot_id}"
                 existing_manifest = _load_asset_manifest(run_id)
                 existing = None
@@ -4720,65 +4476,65 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
                         existing = a
                         break
                 if existing:
-                    mock_assets.append({
-                        "shot_id": shot_id,
-                        "asset_id": existing["asset_id"],
-                        "url": existing["url"],
-                        "kind": "video",
-                    })
+                    shot_assets.append({"shot_id": shot_id, "asset_id": existing["asset_id"], "url": existing["url"], "kind": "video"})
                     continue
-                # 创建 mock 视频文件
-                asset_id = uuid.uuid4().hex
-                mock_dir = CANVAS_ASSET_DIR / "wf_mock"
-                mock_dir.mkdir(parents=True, exist_ok=True)
-                mock_path = mock_dir / f"{asset_id}.mp4"
-                # 写入最小的 mp4 占位文件
-                mock_path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00")
-                relative = mock_path.relative_to(OUTPUT_DIR.resolve())
-                url = "/output/" + "/".join(relative.parts)
+                shot, _vid = _find_shot_in_plan(plan, shot_id)
+                if not shot:
+                    continue
+                try:
+                    result = render_single_shot(shot, plan, source_path, output_dir,
+                        generate_fn=generate_clip, generate_multimodal_fn=generate_multimodal_clip, strict_no_fallback=True)
+                except Exception as e:
+                    return {"status": "failed", "result": None, "error": f"镜头{shot_id}生成失败：{e}"}
+                if result.get("status") != "ok" or not result.get("segment_path"):
+                    return {"status": "failed", "result": None, "error": f"镜头{shot_id}生成失败：{result.get('error', '')}"}
+                seg_asset = _register_canvas_asset_from_local(Path(result["segment_path"]))
+                if not seg_asset:
+                    return {"status": "failed", "result": None, "error": f"镜头{shot_id}资产登记失败"}
                 time_range = f"{seg.get('start_time', 0):.2f}-{seg.get('end_time', 0):.2f}"
-                _wf_register_asset(run_doc, step_id, asset_id, "video", "generated_shot_video",
-                                   f"分镜{shot_id}", url,
-                                   shot_id=shot_id, time_range=time_range,
-                                   provenance_key=provenance_key)
-                mock_assets.append({
-                    "shot_id": shot_id,
-                    "asset_id": asset_id,
-                    "url": url,
-                    "kind": "video",
-                })
-        return {
-            "status": "completed",
-            "result": {
-                "shots": mock_assets,
-                "total_generated": len(mock_assets),
-            },
-            "error": None,
-        }
+                _wf_register_asset(run_doc, step_id, seg_asset["asset_id"], "video", "generated_shot_video",
+                                   f"分镜{shot_id}", seg_asset["url"], shot_id=shot_id, time_range=time_range, provenance_key=provenance_key)
+                shot_assets.append({"shot_id": shot_id, "asset_id": seg_asset["asset_id"], "url": seg_asset["url"], "kind": "video"})
+        return {"status": "completed", "result": {"shots": shot_assets, "total_generated": len(shot_assets)}, "error": None}
 
-    # 7. compose/result: 合成成片（本轮 mock）
+    # 7. compose/result: 合成成片（调用真实 FFmpeg 合成）
     if node_type in ("compose", "result"):
         shot_result = _wf_get_step_input(run_doc, step_id, "shot")
         if not shot_result or not shot_result.get("shots"):
             return {"status": "waiting_input", "result": None, "error": "等待上游镜头生成"}
-        # 幂等检查
         provenance_key = f"wf_compose:{run_id}"
         existing_manifest = _load_asset_manifest(run_id)
         for a in existing_manifest.get("assets", []):
             if a.get("provenance_key") == provenance_key:
-                return {"status": "completed", "result": _wf_asset_ref(
-                    a["asset_id"], "video", a.get("name", "成片"), a["url"]), "error": None}
-        # Mock 合成
-        asset_id = uuid.uuid4().hex
-        mock_dir = CANVAS_ASSET_DIR / "wf_mock"
-        mock_dir.mkdir(parents=True, exist_ok=True)
-        mock_path = mock_dir / f"{asset_id}.mp4"
-        mock_path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00")
-        relative = mock_path.relative_to(OUTPUT_DIR.resolve())
-        url = "/output/" + "/".join(relative.parts)
-        _wf_register_asset(run_doc, step_id, asset_id, "video", "composition",
-                           "完整成片", url, provenance_key=provenance_key)
-        return {"status": "completed", "result": _wf_asset_ref(asset_id, "video", "完整成片", url), "error": None}
+                return {"status": "completed", "result": _wf_asset_ref(a["asset_id"], "video", a.get("name", "成片"), a["url"]), "error": None}
+        plan_result = _wf_get_step_input(run_doc, step_id, "plan")
+        plan_id = (plan_result or {}).get("plan_id", "")
+        plan = _load_fission_plan(plan_id) if plan_id else None
+        if not plan:
+            return {"status": "failed", "result": None, "error": "裂变计划不存在"}
+        from modules.fission_renderer import compose_segments
+        shot_dir = CANVAS_SHOT_JOB_DIR / run_id / step_id
+        shot_dir.mkdir(parents=True, exist_ok=True)
+        segment_specs = []
+        for shot_info in shot_result.get("shots", []):
+            local_path = _resolve_canvas_image_token("/asset:" + shot_info["asset_id"])
+            if local_path and Path(local_path).is_file():
+                segment_specs.append({"shot_id": shot_info["shot_id"], "segment_path": local_path, "duration": 0})
+        if not segment_specs:
+            return {"status": "failed", "result": None, "error": "无可合成的镜头段"}
+        source_path = plan.get("source_video_path") or ""
+        final_path = shot_dir / f"compose_{run_id}.mp4"
+        try:
+            compose_result = compose_segments(segment_specs, final_path, source_path, strict_no_fallback=True)
+        except Exception as e:
+            return {"status": "failed", "result": None, "error": f"FFmpeg 合成失败：{e}"}
+        if compose_result.get("status") != "ok":
+            return {"status": "failed", "result": None, "error": compose_result.get("message", "合成失败")}
+        asset = _register_canvas_asset_from_local(final_path)
+        if not asset:
+            return {"status": "failed", "result": None, "error": "成片资产登记失败"}
+        _wf_register_asset(run_doc, step_id, asset["asset_id"], "video", "composition", "完整成片", asset["url"], provenance_key=provenance_key)
+        return {"status": "completed", "result": _wf_asset_ref(asset["asset_id"], "video", "完整成片", asset["url"]), "error": None}
 
     # 未知节点类型
     return {"status": "failed", "result": None, "error": f"未知节点类型：{node_type}"}
@@ -5640,8 +5396,6 @@ async def canvas_build_shots(project_id: str, request: Request):
         return {"status": "error", "message": str(error)}
 
 
-
-
 @app.get("/api/canvas/projects/{project_id}/library")
 async def canvas_library_list(project_id: str):
     try:
@@ -5678,392 +5432,6 @@ async def canvas_library_entry(project_id: str, entry_id: str):
         return {"status": "not_found", "message": "视频库条目不存在"}
     except ValueError as ve:
         return {"status": "error", "message": str(ve)}
-    except Exception as error:
-        return {"status": "error", "message": str(error)}
-
-
-
-
-# ============================================================
-# 一键复刻 v2：单次整片生成 → Gemini 回拆 → 工作台分镜
-# ============================================================
-def _rebuild_full_job_path(job_id):
-    if not job_id or not isinstance(job_id, str) or not job_id.isalnum() or len(job_id) > 64:
-        raise ValueError("无效的 rebuild full job ID")
-    return CANVAS_REBUILD_FULL_JOB_DIR / f"{job_id}.json"
-
-
-def _rebuild_full_job_data_dir(project_id, job_id):
-    _canvas_project_path(project_id)
-    path = CANVAS_REBUILD_FULL_JOB_DIR / project_id / job_id
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _save_rebuild_full_job(job):
-    with REBUILD_FULL_JOB_LOCK:
-        _atomic_write_json(_rebuild_full_job_path(job["job_id"]), job)
-
-
-def _load_rebuild_full_job(job_id):
-    with REBUILD_FULL_JOB_LOCK:
-        path = _rebuild_full_job_path(job_id)
-        if not path.is_file():
-            raise FileNotFoundError("rebuild full job 不存在或已过期")
-        return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _mutate_rebuild_full_job(job_id, changes):
-    with REBUILD_FULL_JOB_LOCK:
-        job = _load_rebuild_full_job(job_id)
-        job.update(changes)
-        job["updated_at"] = int(time.time())
-        _atomic_write_json(_rebuild_full_job_path(job_id), job)
-        return job
-
-
-def _public_rebuild_full_job(job):
-    result = json.loads(json.dumps(job, ensure_ascii=False))
-    result = _sanitize_public_recursive(result)
-    # 仅对前端暴露受控资产 URL，不暴露 provider 临时签名地址或本机路径。
-    if isinstance(result.get("video_url"), str) and not result["video_url"].startswith(("/output/", "/asset:")):
-        result["video_url"] = ""
-    return result
-
-
-def _make_rebuild_full_status_cb(job_id):
-    def _cb(**kw):
-        stage = kw.get("stage", "")
-        record = kw.get("record") or {}
-        task_id = kw.get("task_id") or record.get("task_id", "")
-        changes = {
-            "stage": stage,
-            "provider_stage": stage,
-            "task_id": str(task_id or ""),
-            "poll_count": int(kw.get("poll_count", record.get("poll_count", 0)) or 0),
-            "poll_deadline": int(kw.get("deadline", record.get("poll_deadline", 0)) or 0),
-            "message": _video_stage_message(
-                stage, task_id,
-                kw.get("poll_count", record.get("poll_count", 0)),
-                kw.get("deadline", record.get("poll_deadline", 0)),
-                "picospark_video",
-            ),
-        }
-        if stage in ("submitting", "submitted", "polling", "completed"):
-            changes["status"] = "running"
-        elif stage == "submission_unknown":
-            changes["status"] = "submission_unknown"
-        try:
-            _mutate_rebuild_full_job(job_id, changes)
-        except Exception:
-            pass
-    return _cb
-
-
-def _split_generated_full_video(video_path, storyboard, output_dir):
-    """按实际成片的 Gemini 拆镜时间切片，仅本地 FFmpeg，不产生付费任务。"""
-    ffmpeg = os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg") or "ffmpeg"
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    clips = []
-    for index, shot in enumerate(storyboard or [], 1):
-        start = max(0.0, float(shot.get("start_time", 0) or 0))
-        end = max(start + 0.1, float(shot.get("end_time", start + 0.1) or start + 0.1))
-        duration = end - start
-        clip_path = output_dir / f"actual_shot_{index:03d}.mp4"
-        command = [
-            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-            "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video_path),
-            "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,format=yuv420p",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-an",
-            "-movflags", "+faststart", str(clip_path),
-        ]
-        completed = subprocess.run(
-            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
-        )
-        if completed.returncode != 0 or not clip_path.is_file() or clip_path.stat().st_size == 0:
-            detail = (completed.stderr or completed.stdout or "FFmpeg 切片失败")[-1200:]
-            raise RuntimeError(f"实际镜头{index}切片失败：{detail}")
-        clips.append((shot, clip_path))
-    return clips
-
-
-def _safe_actual_storyboard_shot(shot, index):
-    objective = shot.get("objective_observation") or {}
-    cinematography = shot.get("cinematography") or {}
-    return {
-        "shot_id": str(shot.get("shot_id", index)),
-        "start_time": round(float(shot.get("start_time", 0) or 0), 2),
-        "end_time": round(float(shot.get("end_time", 0) or 0), 2),
-        "duration_seconds": round(float(shot.get("duration_seconds", 0) or 0), 2),
-        "time_range": str(shot.get("time_range", "")),
-        "description": str(shot.get("description", "")),
-        "visual_summary": str(shot.get("visual_summary", "")),
-        "visual_detail_status": str(shot.get("visual_detail_status", "")),
-        "shot_type": str(shot.get("shot_type", cinematography.get("shot_size", ""))),
-        "camera_movement": str(shot.get("camera_movement", cinematography.get("camera_movement", ""))),
-        "objective_observation": {
-            "summary": str(objective.get("summary", "")),
-            "visual_blueprint": objective.get("visual_blueprint") or {},
-            "product": objective.get("product") or {},
-        },
-    }
-
-
-async def _run_rebuild_full_job(job_id, project_id, plan_id):
-    """整片任务的唯一工作器。有 taskId 时 generate_picospark_shot_video 只会 GET 恢复。"""
-    try:
-        from modules import providers as _providers
-        from modules.engine import analyze_video as _analyze_generated_video
-        from modules.fission import public_plan
-
-        plan = _load_fission_plan(plan_id)
-        # full_video_v2 不需要确认脚本，直接生成
-        product_paths = [Path(p) for p in (plan.get("product_image_paths") or []) if p and Path(p).is_file()]
-        if not product_paths:
-            _mutate_rebuild_full_job(job_id, {"status": "failed", "stage": "blocked", "error": "产品图不存在，未提交视频任务"})
-            return
-        full_prompt = str(plan.get("full_video_prompt", "")).strip()
-        if not full_prompt:
-            _mutate_rebuild_full_job(job_id, {"status": "failed", "stage": "blocked", "error": "full_video_prompt 为空"})
-            return
-
-        data_dir = _rebuild_full_job_data_dir(project_id, job_id)
-        duration = int((plan.get("full_video_generation") or {}).get("duration_option", 15) or 15)
-        _mutate_rebuild_full_job(job_id, {"status": "running", "stage": "submitting", "message": "准备提交单个整片视频任务"})
-        loop = asyncio.get_running_loop()
-        provider_result = await loop.run_in_executor(
-            None,
-            lambda: _providers.generate_picospark_shot_video(
-                full_prompt,
-                reference_video_path=None,
-                reference_image_path=str(product_paths[0]),
-                target_reference_image_path=str(product_paths[0]),
-                output_dir=str(data_dir),
-                ids={"plan_id": plan_id, "variant_id": 1, "shot_id": "full_video"},
-                status_cb=_make_rebuild_full_status_cb(job_id),
-                duration=duration,
-            ),
-        )
-        if provider_result.get("status") != "ok" or not provider_result.get("video_path"):
-            submission_state = provider_result.get("submission_state", "failed")
-            _mutate_rebuild_full_job(job_id, {
-                "status": "submission_unknown" if submission_state == "submission_unknown" else "failed",
-                "stage": submission_state,
-                "task_id": provider_result.get("task_id", ""),
-                "actual_provider": provider_result.get("actual_provider", "picospark_video"),
-                "actual_model": provider_result.get("actual_model", "picospark_video"),
-                "error": provider_result.get("message") or provider_result.get("error") or "整片视频生成失败",
-                "finished_at": int(time.time()),
-            })
-            return
-
-        generated_path = Path(provider_result["video_path"])
-        full_asset = _register_canvas_asset_from_local(generated_path)
-        if not full_asset:
-            raise RuntimeError("整片视频受控资产登记失败")
-        full_ref = "/asset:" + full_asset["asset_id"]
-        task_id = str(provider_result.get("task_id", ""))
-        _register_to_asset_manifest(project_id, {
-            **full_asset, "material_type": "generated_full_video", "shot_id": "full_video",
-            "source": "generation", "task_id": task_id,
-            "provenance_key": f"generated_full_video:{project_id}:{plan_id}:{task_id}",
-        })
-
-        _mutate_rebuild_full_job(job_id, {
-            "status": "running", "stage": "reanalyzing", "task_id": task_id,
-            "video_ref": full_ref, "video_url": full_asset["url"],
-            "message": "整片已生成，Gemini 正在按实际成片重新拆镜",
-        })
-        analysis = await loop.run_in_executor(None, lambda: _analyze_generated_video(str(generated_path)))
-        actual_raw = analysis.get("storyboard") or []
-        visual_ok_count = sum(1 for shot in actual_raw if shot.get("visual_status") == "ok")
-        if not actual_raw or visual_ok_count == 0:
-            raise RuntimeError("整片已生成，但 Gemini 实际成片回拆失败，不伪装剪辑分镜已完成")
-
-        clips = await loop.run_in_executor(
-            None, lambda: _split_generated_full_video(generated_path, actual_raw, data_dir / "actual_shots"))
-        planned = plan.get("shot_plans") or []
-        actual_storyboard = []
-        actual_timeline = []
-        shot_mapping = []
-        for index, (raw_shot, clip_path) in enumerate(clips, 1):
-            safe_shot = _safe_actual_storyboard_shot(raw_shot, index)
-            planned_shot = planned[min(index - 1, len(planned) - 1)] if planned else {}
-            planned_id = str(planned_shot.get("shot_id", safe_shot["shot_id"]))
-            # 优先保持计划镜头ID，便于回拆后的单镜重生继续使用已确认提示词。
-            # 如实际切镜数多于计划数，额外镜头必须使用唯一ID，再通过
-            # shot_mapping 指向最接近的已确认计划镜头，禁止因重复ID覆盖分镜。
-            actual_id = planned_id if index <= len(planned) else f"actual_{index}"
-            safe_shot["shot_id"] = actual_id
-            clip_asset = _register_canvas_asset_from_local(clip_path)
-            if not clip_asset:
-                raise RuntimeError(f"实际镜头{actual_id}资产登记失败")
-            clip_ref = "/asset:" + clip_asset["asset_id"]
-            _register_to_asset_manifest(project_id, {
-                **clip_asset, "material_type": "generated_shot_video", "shot_id": actual_id,
-                "time_range": safe_shot["time_range"], "duration": safe_shot["duration_seconds"],
-                "source": "generated_full_video_split", "task_id": task_id,
-                "provenance_key": f"generated_full_video_split:{project_id}:{plan_id}:{task_id}:{actual_id}",
-            })
-            safe_shot["result_ref"] = clip_ref
-            safe_shot["result_url"] = clip_asset["url"]
-            actual_storyboard.append(safe_shot)
-            start = safe_shot["start_time"]
-            end = safe_shot["end_time"]
-            actual_timeline.append({
-                "shot_id": actual_id, "planned_shot_id": planned_id,
-                "original_index": index - 1, "start_time": start, "end_time": end,
-                "duration_seconds": round(max(0.1, end - start), 2),
-                "time_range": f"{start:.2f}-{end:.2f}s", "duration": f"{max(0.1, end-start):.2f}s",
-                "role": planned_shot.get("shot_role", ""), "operation": "generate_visual",
-                "source": "generated_full_video_split", "full_video_split": True,
-                "generation_mode": "rebuild", "audio_policy": "mute", "subtitle_strategy": "regenerate",
-                "description": safe_shot.get("description") or planned_shot.get("new_scene_description", ""),
-                "prompt": planned_shot.get("video_prompt", ""), "video_prompt": planned_shot.get("video_prompt", ""),
-                "dialogue": planned_shot.get("dialogue", ""), "subtitle": planned_shot.get("subtitle", ""),
-                "shot_size": safe_shot.get("shot_type") or planned_shot.get("shot_size", ""),
-                "camera_movement": safe_shot.get("camera_movement") or planned_shot.get("camera_movement", ""),
-                "composition": planned_shot.get("composition", ""),
-                "subject_action": planned_shot.get("subject_action", ""),
-                "product_state": planned_shot.get("product_state", ""),
-                "transition": planned_shot.get("transition", "cut"),
-                "visual_change": planned_shot.get("visual_change", ""),
-                "selected_product_asset_id": planned_shot.get("selected_product_asset_id", ""),
-                "objective_observation": safe_shot.get("objective_observation", {}),
-                "result_ref": clip_ref, "result_url": clip_asset["url"],
-                "task_id": task_id, "actual_provider": "picospark_video", "actual_model": "picospark_video",
-                "status": "generated", "needs_confirmation": False, "needs_analysis": False,
-                "reason": "单次整片生成后按实际画面回拆的分镜",
-            })
-            shot_mapping.append({
-                "actual_shot_id": actual_id,
-                "planned_shot_id": planned_id,
-                "mapping": "index_order",
-            })
-
-        if not plan.get("variants"):
-            raise RuntimeError("计划缺少 variant")
-        plan["variants"][0]["timeline"] = actual_timeline
-        plan["variants"][0]["status"] = "generated_and_reanalyzed"
-        plan["actual_storyboard"] = actual_storyboard
-        plan["shot_mapping"] = shot_mapping
-        plan["full_video_generation"] = {
-            "status": "completed", "job_id": job_id, "task_id": task_id,
-            "actual_provider": "picospark_video", "actual_model": "picospark_video",
-            "duration_option": duration, "asset_ref": full_ref, "asset_url": full_asset["url"],
-            "retry_count": int((_load_rebuild_full_job(job_id).get("retry_count", 0) or 0)),
-            "actual_shot_count": len(actual_timeline),
-        }
-        _save_fission_plan(plan)
-        public = public_plan(plan)
-        _mutate_rebuild_full_job(job_id, {
-            "status": "completed", "stage": "finished", "task_id": task_id,
-            "actual_provider": "picospark_video", "actual_model": "picospark_video",
-            "result": {"plan": public, "video_ref": full_ref, "video_url": full_asset["url"],
-                       "actual_shot_count": len(actual_timeline), "task_id": task_id},
-            "message": f"整片生成并回拆完成，实际{len(actual_timeline)}个镜头",
-            "finished_at": int(time.time()),
-        })
-    except Exception as error:
-        try:
-            _mutate_rebuild_full_job(job_id, {
-                "status": "failed", "stage": "error", "error": str(error),
-                "finished_at": int(time.time()),
-            })
-        except Exception:
-            pass
-    finally:
-        REBUILD_FULL_JOBS.pop(job_id, None)
-
-
-@app.post("/api/canvas/projects/{project_id}/rebuild/{plan_id}/full-video")
-async def canvas_generate_rebuild_full_video(project_id: str, plan_id: str, request: Request):
-    """一键复刻 v2 的唯一付费整片提交入口。"""
-    try:
-        _canvas_project_path(project_id)
-        payload = json.loads((await request.body()).decode("utf-8")) if await request.body() else {}
-        generation_version = int(payload.get("generation_version", 1) or 1)
-        plan = _load_fission_plan(plan_id)
-        if plan.get("strategy") != "rebuild" or plan.get("rebuild_pipeline") != "full_video_v2":
-            return {"status": "error", "message": "该计划不是整片一键复刻流程"}
-        # full_video_v2 不需要确认脚本，直接生成
-        prompt = str(plan.get("full_video_prompt", "")).strip()
-        product_paths = [str(p) for p in (plan.get("product_image_paths") or []) if p]
-        if not prompt or not product_paths:
-            return {"status": "error", "message": "整片提示词或产品图缺失，未提交付费任务"}
-        fingerprint = hashlib.sha256((
-            project_id + "|" + plan_id + "|" + str(generation_version) + "|" +
-            plan.get("confirmed_plan_hash", "") + "|" + prompt + "|" + product_paths[0] + "|full_video_v2"
-        ).encode("utf-8")).hexdigest()
-
-        for job_file in CANVAS_REBUILD_FULL_JOB_DIR.glob("*.json"):
-            try:
-                existing = json.loads(job_file.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            if existing.get("fingerprint") != fingerprint:
-                continue
-            status = existing.get("status", "")
-            if status in ("queued", "running", "submitted", "polling"):
-                return {"status": "queued", "job_id": existing["job_id"], "idempotent": True,
-                        "message": "同版本整片任务已在执行"}
-            if status == "completed":
-                return {"status": "ok", "job_id": existing["job_id"], "idempotent": True,
-                        "message": "同版本整片任务已完成"}
-            if status == "submission_unknown" or (status == "failed" and existing.get("task_id")):
-                return {"status": status, "job_id": existing["job_id"], "idempotent": True,
-                        "message": "该版本任务已提交或提交结果未知，禁止盲目重提"}
-
-        job_id = uuid.uuid4().hex
-        job = {
-            "job_id": job_id, "project_id": project_id, "plan_id": plan_id,
-            "generation_version": generation_version, "fingerprint": fingerprint,
-            "status": "queued", "stage": "queued", "task_id": "",
-            "actual_provider": "picospark_video", "actual_model": "picospark_video",
-            "retry_count": 0, "poll_count": 0, "message": "整片任务已入队",
-            "created_at": int(time.time()), "updated_at": int(time.time()),
-        }
-        _save_rebuild_full_job(job)
-        future = _submit_shot_job(_run_rebuild_full_job(job_id, project_id, plan_id))
-        REBUILD_FULL_JOBS[job_id] = future
-        return {"status": "queued", "job_id": job_id, "job": _public_rebuild_full_job(job)}
-    except Exception as error:
-        return {"status": "error", "message": str(error)}
-
-
-@app.get("/api/canvas/projects/{project_id}/rebuild-full-jobs/{job_id}")
-async def canvas_get_rebuild_full_job(project_id: str, job_id: str):
-    try:
-        _canvas_project_path(project_id)
-        job = _load_rebuild_full_job(job_id)
-        if job.get("project_id") != project_id:
-            return {"status": "not_found", "message": "rebuild full job 不存在"}
-        if job.get("status") in ("queued", "running") and job_id not in REBUILD_FULL_JOBS:
-            record_path = _rebuild_full_job_data_dir(project_id, job_id) / "picospark_video_task.json"
-            record = {}
-            if record_path.is_file():
-                try:
-                    record = json.loads(record_path.read_text(encoding="utf-8"))
-                except Exception:
-                    record = {}
-            if record.get("task_id") and record.get("status") in ("submitting", "submitted", "polling", "completed"):
-                future = _submit_shot_job(_run_rebuild_full_job(job_id, project_id, job.get("plan_id", "")))
-                REBUILD_FULL_JOBS[job_id] = future
-            elif record.get("status") == "submitting" and not record.get("task_id"):
-                job = _mutate_rebuild_full_job(job_id, {
-                    "status": "submission_unknown", "stage": "submission_unknown",
-                    "error": "POST 中断且无 taskId，可能已扣费，禁止自动重提",
-                })
-            elif not record:
-                job = _mutate_rebuild_full_job(job_id, {
-                    "status": "failed", "stage": "interrupted",
-                    "error": "服务重启且无可恢复的整片 taskId，未自动重提",
-                })
-        return {"status": "ok", "job": _public_rebuild_full_job(_load_rebuild_full_job(job_id))}
-    except FileNotFoundError:
-        return {"status": "not_found", "message": "rebuild full job 不存在或已过期"}
     except Exception as error:
         return {"status": "error", "message": str(error)}
 
@@ -6376,8 +5744,7 @@ async def canvas_execute_shot(project_id: str, shot_id: str, request: Request):
 
         # 先加载计划，再计算参数指纹（稳定幂等键的一部分）
         plan = _load_fission_plan(plan_id)
-        # rebuild 确认拦截：full_video_v2 不需要确认，跳过
-        if plan and plan.get("strategy") == "rebuild" and plan.get("rebuild_pipeline") != "full_video_v2":
+        if plan and plan.get("strategy") == "rebuild":
             _blocked, _block_reason = _check_rebuild_confirmation(
                 plan, shot_id=shot_id,
                 image_prompt_override=image_prompt_override if image_prompt_override else None,
@@ -6469,7 +5836,7 @@ async def canvas_execute_shot(project_id: str, shot_id: str, request: Request):
                         break
                 shot_prompt = (shot_plan or {}).get("video_prompt", "") or ""
                 product_title = plan.get("product_context", "") or ""
-                has_product_in_shot = bool(product_title) and (product_title in shot_prompt or "产品" in shot_prompt or "佩戴" in shot_prompt or "手串" in shot_prompt or "展示" in shot_prompt)
+                has_product_in_shot = bool(product_title) and (product_title in shot_prompt or "产品" in shot_prompt or "佩戴" in shot_prompt or "展示" in shot_prompt)
                 if has_product_in_shot:
                     product_paths = plan.get("product_image_paths") or []
                     if product_paths and Path(product_paths[0]).is_file():
@@ -6611,8 +5978,7 @@ async def canvas_generate_anchor(project_id: str, shot_id: str, request: Request
             return {"status": "error", "message": "缺少 plan_id"}
 
         plan = _load_fission_plan(plan_id)
-        # rebuild 确认拦截：full_video_v2 不需要确认，跳过
-        if plan and plan.get("strategy") == "rebuild" and plan.get("rebuild_pipeline") != "full_video_v2":
+        if plan and plan.get("strategy") == "rebuild":
             _blocked, _block_reason = _check_rebuild_confirmation(
                 plan, shot_id=shot_id,
                 base_prompt_override=base_prompt if base_prompt else None,
@@ -6709,20 +6075,7 @@ async def canvas_generate_anchor(project_id: str, shot_id: str, request: Request
         # 组装提示词
         shot_description = shot.get("description") or (shot.get("objective_observation") or {}).get("summary") or ""
 
-        if is_rebuild:
-            # rebuild 策略：直接用产品图 + image_prompt 自由生成，不走参考帧替换
-            # 提示词直接用 plan 里的 image_prompt（拆解画面描述 + 景别 + 构图 + 产品）
-            shot_plan = None
-            for sp in plan.get("shot_plans", []):
-                if str(sp.get("shot_id", "")) == str(shot_id):
-                    shot_plan = sp
-                    break
-            rebuild_image_prompt = (shot_plan or {}).get("image_prompt", "") or shot_description or ""
-            full_prompt = base_prompt or rebuild_image_prompt
-            if user_prompt:
-                full_prompt = full_prompt + "\n\n用户补充要求：" + user_prompt
-        else:
-            full_prompt = _build_anchor_prompt(base_prompt, user_prompt, product_analysis, objective_observation, shot_description)
+        full_prompt = _build_anchor_prompt(base_prompt, user_prompt, product_analysis, objective_observation, shot_description)
 
         shot_start = float(shot.get("start_time", 0))
         shot_end = float(shot.get("end_time", 0))
@@ -6759,45 +6112,7 @@ async def canvas_generate_anchor(project_id: str, shot_id: str, request: Request
             current["updated_at"] = int(time.time())
             _atomic_write_json(task_record_file, current)
 
-        if is_rebuild:
-            # rebuild 策略：直接调 PicoSpark 图生图，不走 preprocess_keyframe_with_picospark
-            from modules.providers import PicoSparkImageProvider
-            pico = PicoSparkImageProvider()
-            # 组装参考图：产品图 + 首镜锚点图（如果有）
-            ref_image_paths = [str(product_path)]
-            # 查找首镜锚点图作为一致性参考
-            consistency_ref_shot_id = (shot_plan or {}).get("consistency_ref_shot_id", "")
-            if consistency_ref_shot_id and str(consistency_ref_shot_id) != str(shot_id):
-                # 从已确认的锚点图中找首镜结果
-                for sp2 in plan.get("shot_plans", []):
-                    if str(sp2.get("shot_id", "")) == str(consistency_ref_shot_id):
-                        anchor_aid = sp2.get("anchor_asset_id", "")
-                        if anchor_aid:
-                            anchor_path = _resolve_canvas_image_token("/asset:" + anchor_aid)
-                            if anchor_path and Path(anchor_path).is_file():
-                                ref_image_paths.append(str(anchor_path))
-                        break
-            result = pico.generate(
-                full_prompt, size="720x1280",
-                ref_image_paths=ref_image_paths,
-                timeout=120,
-                status_cb=_anchor_status_cb,
-                resume_task_id=resume_task_id,
-            )
-            # 统一结果格式
-            if result.get("status") != "ok" or not result.get("image_path"):
-                state = result.get("submission_state", "failed")
-                return {"status": "submission_unknown" if state == "submission_unknown" else "error",
-                        "message": f"PicoSpark 锚点图生成失败：{result.get('message', '')}",
-                        "task_id": result.get("task_id", ""), "submission_state": state,
-                        "poll_count": result.get("poll_count", 0)}
-            edited_path = result["image_path"]
-            scene_frame_path = ""
-            _pp_task_id = result.get("task_id", "")
-            _pp_submission_state = result.get("submission_state", "completed")
-            _pp_poll_count = result.get("poll_count", 0)
-        else:
-            # 其他策略：走 preprocess_keyframe_with_picospark（参考帧 + 产品图替换）
+        # 走 preprocess_keyframe_with_picospark（参考帧 + 产品图替换）
             import subprocess as sp
             ref_clip_path = str(anchor_cache_dir / f"ref_{uuid.uuid4().hex[:8]}.mp4")
             try:
@@ -6900,7 +6215,6 @@ async def canvas_generate_anchor(project_id: str, shot_id: str, request: Request
         return {"status": "error", "message": str(ve)}
     except Exception as error:
         return {"status": "error", "message": str(error)}
-
 
 
 @app.get("/api/canvas/projects/{project_id}/shot-jobs/{job_id}")
@@ -7534,10 +6848,9 @@ async def canvas_library_revise(project_id: str, entry_id: str, request: Request
         if not isinstance(shot_ids, list) or not shot_ids:
             return {"status": "error", "message": "必须提供 shot_ids 数组"}
 
-        # rebuild 确认拦截：full_video_v2 不需要确认，跳过
         if plan_id:
             _plan = _load_fission_plan(plan_id)
-            if _plan and _plan.get("rebuild_pipeline") != "full_video_v2":
+            if _plan:
                 _blocked, _block_reason = _check_rebuild_confirmation(_plan)
                 if _blocked:
                     return {"status": "error", "message": _block_reason, "blocked": "rebuild_not_confirmed"}
@@ -7629,6 +6942,14 @@ async def canvas_library_revise(project_id: str, entry_id: str, request: Request
             master_asset = _register_canvas_asset_from_local(Path(compose_result["master_path"]))
             master_token = "/asset:" + master_asset["asset_id"] if master_asset else ""
             master_url = master_asset["url"] if master_asset else _output_media_url(compose_result["master_path"])
+            # 登记 master 到素材库 manifest
+            if master_asset:
+                _register_to_asset_manifest(project_id, {
+                    **master_asset,
+                    "material_type": "composition",
+                    "source": "generation",
+                    "provenance_key": "composition:" + project_id + ":" + new_entry_id,
+                })
             new_entry = {
                 "entry_id": new_entry_id,
                 "project_id": project_id,
@@ -7724,10 +7045,9 @@ async def canvas_batch_export(project_id: str, request: Request):
         if not plan_id and not base_entry_id:
             return {"status": "error", "message": "缺少 plan_id 或 base_entry_id"}
 
-        # rebuild 确认拦截：full_video_v2 不需要确认，跳过
         if plan_id:
             _plan = _load_fission_plan(plan_id)
-            if _plan and _plan.get("rebuild_pipeline") != "full_video_v2":
+            if _plan:
                 _blocked, _block_reason = _check_rebuild_confirmation(_plan)
                 if _blocked:
                     return {"status": "error", "message": _block_reason, "blocked": "rebuild_not_confirmed"}

@@ -775,49 +775,6 @@ class WorkflowRunState:
 #  辅助：从现有 plan dict 提取 ShotDecision 列表
 # ──────────────────────────────────────────────────────────────
 
-def shots_from_legacy_plan(plan: dict) -> list:
-    """从现有 fission.py 的 plan dict 提取 ShotDecision 列表。
-
-    兼容旧格式：plan["variants"][i]["timeline"] 中每个 shot dict。
-    """
-    decisions = []
-    for variant in plan.get("variants", plan.get("versions", [])):
-        timeline = variant.get("timeline", variant.get("shots", []))
-        for shot in timeline:
-            action = ACTION_REUSE
-            operation = shot.get("operation", "keep")
-            if operation in ("replace_visual", "replace_material", "replace_avatar", "replace_hook", "insert_preroll", "remix_visual"):
-                action = ACTION_GENERATE
-            elif operation == "insert_preroll":
-                action = ACTION_INSERT
-            elif operation == "keep":
-                action = ACTION_REUSE
-
-            decisions.append(ShotDecision(
-                shot_id=shot.get("shot_id", ""),
-                start_time=shot.get("start_time", shot.get("start", 0.0)),
-                end_time=shot.get("end_time", shot.get("end", 0.0)),
-                duration_seconds=shot.get("duration_seconds", shot.get("duration", 0.0)),
-                visual_description=shot.get("prompt", shot.get("description", "")),
-                story_role=shot.get("role", ""),
-                strategy=plan.get("strategy", ""),
-                action=action,
-                keep_items=[shot.get("reason", "")] if action == ACTION_REUSE else [],
-                replace_items=[operation] if action != ACTION_REUSE else [],
-                positive_generation_target=shot.get("prompt", ""),
-                audio_strategy=shot.get("audio_policy", "keep_original"),
-                status=SHOT_PENDING if action == ACTION_GENERATE else SHOT_REUSE_ORIGINAL,
-                failure_reason=shot.get("failure_reason", ""),
-                generation_mode=plan.get("strategy", ""),
-            ))
-    return decisions
-
-
-# ──────────────────────────────────────────────────────────────
-#  8. ProductBrief — 一键复刻产品理解（通用，禁止写死任何产品）
-# ──────────────────────────────────────────────────────────────
-
-@dataclass
 class ProductBrief:
     """通用产品理解结果，由产品图+标题+文案推导，不硬编码任何特定产品。"""
     category: str = ""

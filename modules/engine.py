@@ -729,63 +729,6 @@ def _analysis_schema_example():
     }
 
 
-def _build_analysis_prompt(shots, asr_result, video_duration):
-    manifest_lines = []
-    for shot in shots:
-        transcript = shot.get("transcript") or "（无识别口播）"
-        frames_info = shot.get("frames", [])
-        frame_desc = ", ".join(
-            f"#{f.get('sample_index', i + 1)} {f.get('time', 0):.2f}s"
-            for i, f in enumerate(frames_info)
-        ) or "（无采样帧信息）"
-        manifest_lines.append(
-            f"镜头{shot['shot_id']} | {shot['start_time']:.2f}-{shot['end_time']:.2f}s | "
-            f"时长{shot['duration_seconds']:.2f}s | 采样{len(frames_info)}帧：{frame_desc} | 对应口播：{transcript}"
-        )
-    schema_text = json.dumps(_analysis_schema_example(), ensure_ascii=False, indent=2)
-    return f"""你是一名专业短视频导演、剪辑师、广告创意分析师和 AI 视频生成提示词工程师。
-
-你将收到一条视频的逐镜头联系表。每张联系表是同一镜头按时长自适应采样的 2/3/4/5 帧，每格标注了采样序号和精确秒数。镜头时间和已经对齐的 Whisper 口播如下：
-
-## 视频信息
-- 总时长：{video_duration:.2f} 秒
-- 检测镜头数：{len(shots)}
-- 是否识别到语音：{'是' if asr_result.get('available') else '否'}
-
-## 镜头清单
-{chr(10).join(manifest_lines)}
-
-## 分析原则
-1. 先逐镜头做客观观察，再做全局创意、营销和复刻分析。
-2. 只能依据联系表、时间戳和已提供口播判断；看不到或无法确定的内容填写 null、空数组或“无法判断”。
-3. 不得虚构品牌、商品参数、人物身份、拍摄设备、背景音乐、音效或视频中没有出现的文字。
-4. 逐镜头 transcript 必须使用镜头清单中的对应口播，不得自行改写或挪到其他镜头。
-5. storyboard 必须覆盖镜头1到镜头{len(shots)}，顺序、数量和 shot_id 必须与镜头清单一致。
-6. objective_observation 只写事实；creative_analysis 与 replication 才允许专业推断。
-7. evidence 写明判断来自哪个采样帧（#序号/秒数）还是口播。
-8. prompt_cn/prompt_en 必须包含主体、动作、场景、景别、机位、运镜、光线、风格和时长，能够直接用于视频生成。
-9. 全局结论需要引用镜头编号或时间段，避免空泛描述。
-10. 只输出一个合法 JSON 对象，不要输出 Markdown、解释或代码块。
-11. material_analysis.is_material_shot：该镜头是否以原料、食材、成分、制作过程为核心。产品特写、容器外观等没有原料的镜头必须为 false。
-12. material_analysis.source_material：原料名称，非原料镜头填 null。
-13. material_analysis.state：原料所处状态，取值 raw（原始形态）、feeding（倒入/投料）、grinding（研磨）、powder（粉末）、liquid（液体/萃取液）、none（非原料）、unknown（不确定）。
-14. material_analysis.action：原料相关动作，如“倒入”“研磨成粉”，无则填 null。
-15. material_analysis.evidence 与 confidence：写明依据和置信度（0-1）。低置信度（<0.5）的镜头不自动替换，将进入人工确认。
-16. objective_observation.person.face_visible：该镜头中是否可以清晰看到人脸（true/false/null=无法判断）。只在人脸出现在画面中且可辨认时为 true。手腕特写、产品特写即使有人也应为 false 或 null。
-17. objective_observation.person.speaking：该镜头中人物是否在说话（true/false/null=无法判断）。只有可见人脸且有说话证据（嘴部动作/对齐口播）时为 true。旁白覆盖手腕特写不是 speaking。
-18. objective_observation.product.present：该镜头中产品是否清晰可见（true/false/null=无法判断）。只要产品在画面中清晰可辨即为 true，无论产品是否为画面主视觉。手持产品特写、手腕佩戴产品展示等均为 true。产品不可见、被完全遮挡或无法确定时为 false 或 null。
-19. objective_observation.product.is_primary_visual：该镜头中产品是否是画面的主视觉主体（true/false/null=无法判断）。仅影响生成提示词的产品强调程度，不影响是否替换。产品占据画面主要位置、是视觉焦点时为 true；产品清晰可见但非主视觉（如手持特写、手腕展示）时为 false。
-20. 以上字段缺失或不确定时填 null，不得默认为 false。
-21. objective_observation.frame_observations：必须为每个实际采样帧提供一项，逐格观察联系表中的每一格。每项包含 sample_label（#序号）、time_seconds（秒数）、main_subject（画面主体）、person_appearance/person_action（人物外观与动作）、product_present（该帧产品/原料是否清晰可见）、product_position（位置）、product_appearance（外观/状态）、scene_background（场景与背景）、composition_lighting（构图/光线）、change_from_previous（相对上一帧的变化）、judgment_basis（判断依据）。
-22. 逐格观察，不得只看中间帧。即使产品不是主视觉、面积较小、戴在手腕/拿在手中/位于边缘，只要任一采样帧中清晰可辨，必须判 product_present=true。
-23. objective_observation.summary 必须是 5-8 句详细画面描述，必须覆盖以下8个维度：（1）主体：谁/什么在画面中，外观特征（服装/发型/体型/肤色）；（2）场景：具体地点/环境/背景建筑/自然元素（如"北京天坛古建筑""秋季银杏林荫道"）；（3）动作：人物在做什么，动作节奏和速度（如"缓步走向镜头""快速转身"）；（4）产品：产品如何出现，在画面中的位置/展示方式/可见程度；（5）光线：自然光/人造光/方向/色温/明暗对比；（6）构图：画面布局/主体位置/前景背景关系；（7）运镜：镜头运动带来的画面变化；（8）氛围：整体情绪/季节感/时间感。不得出现 OpenCV、HSV、Whisper、模型、算法、置信度、字段名等底层术语。描述越详细越好，后续会用于生成视频提示词。
-24. is_primary_visual 只表示是否主视觉，绝不能覆盖或否决 product.present=true。人物与产品可同时存在，不得因有人脸而忽略产品。证据必须指出具体采样帧/时间点及产品所在位置。
-
-## 必须输出的 JSON 结构
-{schema_text}
-"""
-
-
 def _image_content(path):
     with open(path, "rb") as handle:
         encoded = base64.b64encode(handle.read()).decode("ascii")
@@ -888,7 +831,7 @@ def _build_shot_batch_prompt(shots):
 10. material_analysis.confidence < 0.5 的镜头将被标记为低置信度，进入人工确认而非自动替换。
 11. objective_observation.frame_observations：必须为每个实际采样帧提供一项，逐格观察联系表中的每一格。每项包含 sample_label（#序号）、time_seconds（秒数）、main_subject（画面主体）、person_appearance/person_action（人物外观与动作）、product_present（该帧产品/原料是否清晰可见）、product_position（位置）、product_appearance（外观/状态）、scene_background（场景与背景）、composition_lighting（构图/光线）、change_from_previous（相对上一帧的变化）、judgment_basis（判断依据）。
 12. 逐格观察，不得只看中间帧。即使产品不是主视觉、面积较小、戴在手腕/拿在手中/位于边缘，只要任一采样帧中清晰可辨，必须判 product_present=true。
-13. objective_observation.summary 必须是 5-8 句详细画面描述，必须覆盖以下8个维度：（1）主体：谁/什么在画面中，外观特征（服装/发型/体型/肤色）；（2）场景：具体地点/环境/背景建筑/自然元素（如"北京天坛古建筑""秋季银杏林荫道"）；（3）动作：人物在做什么，动作节奏和速度（如"缓步走向镜头""快速转身"）；（4）产品：产品如何出现，在画面中的位置/展示方式/可见程度；（5）光线：自然光/人造光/方向/色温/明暗对比；（6）构图：画面布局/主体位置/前景背景关系；（7）运镜：镜头运动带来的画面变化；（8）氛围：整体情绪/季节感/时间感。不得出现 OpenCV、HSV、Whisper、模型、算法、置信度等底层术语。描述越详细越好，后续会用于生成视频提示词。
+13. objective_observation.summary 必须是 5-8 句详细画面描述，必须覆盖以下8个维度：（1）主体：谁/什么在画面中，外观特征（服装/发型/体型/肤色）；（2）场景：具体地点/环境/背景建筑/自然元素（如实描述实际画面中的场景）；（3）动作：人物在做什么，动作节奏和速度（如"缓步走向镜头""快速转身"）；（4）产品：产品如何出现，在画面中的位置/展示方式/可见程度；（5）光线：自然光/人造光/方向/色温/明暗对比；（6）构图：画面布局/主体位置/前景背景关系；（7）运镜：镜头运动带来的画面变化；（8）氛围：整体情绪/季节感/时间感。不得出现 OpenCV、HSV、Whisper、模型、算法、置信度等底层术语。描述越详细越好，后续会用于生成视频提示词。
 14. is_primary_visual 只表示是否主视觉，绝不能覆盖或否决 product.present=true。人物与产品可同时存在，不得因有人脸而忽略产品。
 
 ## 输出结构
@@ -1248,11 +1191,6 @@ def _infer_emotion(transcript):
         if any(keyword in text for keyword in keywords):
             return emotion, 0.4, [f"口播含关键词，推测情绪为{emotion}"]
     return "中性", 0.45, ["口播无明显情绪词，推测为中性"]
-
-
-def _infer_local_description(shot_id, detected_shot):
-    """Gemini 画面反推失败时不生成伪画面描述，只返回空描述和失败标记。"""
-    return "", 0.0, ["画面反推失败：Gemini 暂时不可用"]
 
 
 def _infer_hook_type(shot_id, start_time, transcript, duration):

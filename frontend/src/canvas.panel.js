@@ -36,7 +36,7 @@ Canvas.panel = (function(){
     genStatus.title="点击查看生成服务状态详情";
     toolbar.appendChild(genStatus);
     toolbar.appendChild(sel);
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{ const n=prompt("新画布项目名称：","fission studio 画布"); if(n) Canvas.store.newProject(n).then(()=>Canvas.store.refreshProjectList().then(rebuildProjectSelect)); }},"＋ 新建"));
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:async()=>{ const n=await Canvas.prompt("新画布项目名称","fission studio 画布"); if(n){ await Canvas.store.newProject(n); projects=await Canvas.store.refreshProjectList(); rebuildProjectSelect(); } }},"＋ 新建"));
     toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn danger",onclick:()=>openDeleteProjectDialog(),title:"删除当前画布项目"},"🗑 删除"));
     toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>Canvas.store.saveNow().then(()=>Canvas.view.render())},"保存"));
     const undoBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{Canvas.store.undo();Canvas.view.render();},title:"撤销 Ctrl+Z"},"↶ 撤销");

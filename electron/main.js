@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const http = require('http');
 const { autoUpdater } = require('electron-updater');
 
@@ -95,7 +95,13 @@ ipcMain.handle('install-update', async () => {
 // 从后端 /api/update/check 获取更新信息
 function _fetchUpdateInfo() {
   return new Promise((resolve, reject) => {
-    const req = http.get(`http://${BACKEND_HOST}:${BACKEND_PORT}/api/update/check`, (res) => {
+    const appVersion = app.getVersion();
+    const req = http.get({
+      hostname: BACKEND_HOST,
+      port: BACKEND_PORT,
+      path: '/api/update/check',
+      headers: { 'X-App-Version': appVersion },
+    }, (res) => {
       let data = '';
       res.on('data', (chunk) => data += chunk);
       res.on('end', () => {
@@ -169,7 +175,16 @@ function waitForBackend(maxRetries = 30) {
 // 启动 Python 后端
 function startBackend() {
   const dataDir = getDataDir();
-  const projectDir = path.resolve(__dirname, '..');
+  // 项目目录：打包后从 extraResources 旁边的 static/server.py 所在目录推断
+  // 开发模式: __dirname = electron/, projectDir = parent
+  // 打包模式: __dirname = app.asar/, 实际文件在 resources/ 下
+  let projectDir;
+  if (app.isPackaged) {
+    // 打包后 static/ 和 server.py 通过 extraResources 放在 resources/ 下
+    projectDir = process.env.FISSION_PROJECT_DIR || process.resourcesPath;
+  } else {
+    projectDir = path.resolve(__dirname, '..');
+  }
 
   // 环境变量
   const ffmpegDir = app.isPackaged
@@ -196,16 +211,45 @@ function startBackend() {
   }
 
   // Python 可执行文件路径
-  // 打包模式：用随附的 fission-backend（PyInstaller 产物）
-  // 开发模式：用系统 Python
+  // 优先用系统 Python + 项目目录代码（开发模式，改完即生效）
+  // 回退到 PyInstaller exe（正式发布）
   let pythonExe;
-  if (app.isPackaged) {
-    pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
-  } else {
-    pythonExe = process.env.PYTHON_EXE || 'python';
+  let pythonArgs;
+
+  // 尝试找到可用的系统 Python（用完整路径，避免 PATH 问题）
+  const pythonCandidates = [
+    process.env.PYTHON_EXE,
+    'C:\\Users\\EDY\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe',
+    'C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\python3.12.exe',
+    'python',
+    'python3',
+  ].filter(Boolean);
+
+  let foundSystemPython = null;
+  for (const candidate of pythonCandidates) {
+    try {
+      execSync(`"${candidate}" --version`, { stdio: 'pipe', timeout: 5000 });
+      foundSystemPython = candidate;
+      break;
+    } catch (e) {
+      continue;
+    }
   }
 
-  backendProcess = spawn(pythonExe, app.isPackaged ? [] : ['server.py'], {
+  if (foundSystemPython) {
+    pythonExe = foundSystemPython;
+    pythonArgs = ['server.py'];
+    console.log('[backend] 使用系统 Python:', pythonExe);
+  } else if (app.isPackaged) {
+    pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
+    pythonArgs = [];
+    console.log('[backend] 使用 PyInstaller exe（正式模式）');
+  } else {
+    pythonExe = 'python';
+    pythonArgs = ['server.py'];
+  }
+
+  backendProcess = spawn(pythonExe, pythonArgs, {
     cwd: projectDir,
     env: env,
     stdio: ['ignore', 'pipe', 'pipe'],

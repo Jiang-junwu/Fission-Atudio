@@ -39,6 +39,7 @@ Canvas.interact = (function(){
     if(!targetIsBackground(e.target)) return;
     closeDragMenu();
     Canvas.store.clearSel();
+    const stage=Canvas.dom.stage;
     const panMode = spaceDown || e.button===1;
     start={sx:e.clientX, sy:e.clientY}; moved=false;
     if(panMode){ mode="pan"; panStart={vx:Canvas.store.state.viewport.x, vy:Canvas.store.state.viewport.y}; stage.classList.add("panning"); }

@@ -34,8 +34,6 @@ Canvas.api = {
   // 逐镜真实执行
   executeShot(projectId, shotId, body){ return fetch("/api/canvas/projects/"+encodeURIComponent(projectId)+"/shots/"+encodeURIComponent(shotId)+"/execute",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(r=>this.j(r)); },
   getShotJob(projectId, jobId){ return fetch("/api/canvas/projects/"+encodeURIComponent(projectId)+"/shot-jobs/"+encodeURIComponent(jobId)).then(r=>this.j(r)); },
-  generateRebuildFullVideo(projectId, planId, payload){ return fetch("/api/canvas/projects/"+encodeURIComponent(projectId)+"/rebuild/"+encodeURIComponent(planId)+"/full-video",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload||{})}).then(r=>this.j(r)); },
-  getRebuildFullJob(projectId, jobId){ return fetch("/api/canvas/projects/"+encodeURIComponent(projectId)+"/rebuild-full-jobs/"+encodeURIComponent(jobId)).then(r=>this.j(r)); },
   // 生成锚点替换图（PicoSpark 关键帧预处理）
   generateShotAnchor(projectId, shotId, body){ return fetch("/api/canvas/projects/"+encodeURIComponent(projectId)+"/shots/"+encodeURIComponent(shotId)+"/anchor",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(r=>this.j(r)); },
   // 批量导出

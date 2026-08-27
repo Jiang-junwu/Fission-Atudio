@@ -181,7 +181,7 @@ Canvas.actions = (function(){
       // rebuild 前端预校验：缺必填项时不发送计划请求
       if(d.strategy === "rebuild"){
         if(!videoPath){ Canvas.toast("一键复刻必须连接源视频","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺源视频"}; }
-        if(!productImages.length){ Canvas.toast("一键复刻必须连接至少一张产品图","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺产品图"}; }
+        // 产品图可选：有则参考，无则纯文生视频
         if(!d.productTitle || !d.productTitle.trim()){ Canvas.toast("一键复刻必须填写产品标题","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺产品标题"}; }
       }
       const r=await Canvas.api.createPlan({
@@ -555,8 +555,8 @@ Canvas.actions = (function(){
   }
 
   // 视频链接：校验非空和 http/https；调用 /api/import；用返回的受控 asset_id/url 写回当前节点；失败明示，不假成功
-  function importLink(node){
-    const url=(window.prompt("请输入视频链接（http/https）：","")||"").trim();
+  async function importLink(node){
+    const url=((await Canvas.prompt("请输入视频链接（http/https）",""))||"").trim();
     if(!url){ return; } // 取消不改变节点
     if(!/^https?:\/\//i.test(url)){ Canvas.toast("链接必须以 http:// 或 https:// 开头","error"); return; }
     Canvas.store.updateNode(node.id,{importing:true});
@@ -1617,7 +1617,6 @@ Canvas.actions = (function(){
         transition: shot.transition || "cut",
         visual_change: shot.visual_change || "",
         selected_product_asset_id: shot.selected_product_asset_id || "",
-        full_video_split: !!shot.full_video_split,
         planned_shot_id: shot.planned_shot_id || shot.shot_id,
       };
 
@@ -1625,8 +1624,8 @@ Canvas.actions = (function(){
         // Signature same: preserve successful result (result_ref/job_id/task_id/provider/model)
         gs.result_ref = preservePlanResult ? planResultRef : old.result_ref;
         gs.result_url = preservePlanResult ? (shot.result_url || "") : (old.result_url || "");
-        gs.job_id = preservePlanResult ? ((plan.full_video_generation||{}).job_id || "") : (old.job_id || "");
-        gs.task_id = preservePlanResult ? (shot.task_id || (plan.full_video_generation||{}).task_id || "") : (old.task_id || "");
+        gs.job_id = preservePlanResult ? "" : (old.job_id || "");
+        gs.task_id = preservePlanResult ? (shot.task_id || "") : (old.task_id || "");
         gs.actual_provider = preservePlanResult ? (shot.actual_provider || "picospark_video") : (old.actual_provider || "");
         gs.actual_model = preservePlanResult ? (shot.actual_model || "picospark_video") : (old.actual_model || "");
         gs.active_video_asset_id = gs.result_ref;
@@ -1713,13 +1712,6 @@ Canvas.actions = (function(){
       subtitleMode: subtitleMode,
       edl: edl,
       is_rebuild: isRebuild,
-      rebuild_pipeline: isRebuild ? (plan.rebuild_pipeline || "") : "",
-      full_video_prompt: isRebuild ? (plan.full_video_prompt || "") : "",
-      full_video_generation: isRebuild ? (plan.full_video_generation || {}) : {},
-      full_video_status: isRebuild ? ((plan.full_video_generation||{}).status || "pending") : "",
-      full_video_job_id: isRebuild ? ((plan.full_video_generation||{}).job_id || (wbNode.data&&wbNode.data.full_video_job_id) || "") : "",
-      full_video_url: isRebuild ? ((plan.full_video_generation||{}).asset_url || "") : "",
-      full_video_ref: isRebuild ? ((plan.full_video_generation||{}).asset_ref || "") : "",
       rewritten_script: isRebuild ? (plan.rewritten_script || {}) : (wbNode.data && wbNode.data.rewritten_script) || {},
       product_brief: isRebuild ? (plan.product_brief || {}) : (wbNode.data && wbNode.data.product_brief) || {},
       confirmation_status: isRebuild ? (plan.confirmation_status || "pending") : (wbNode.data && wbNode.data.confirmation_status) || "",
@@ -2118,139 +2110,11 @@ Canvas.actions = (function(){
     return !!_shotSubmitLocks[_shotLockKey(pid, planId, shotId)];
   }
 
-  // 整片一键复刻单飞锁：同一 project+plan 前端只允许一次 POST。
-  // 后端仍以确认哈希+提示词+产品图+版本做持久化幂等。
-  var _rebuildFullSubmitLocks = {};
-  function _rebuildFullLockKey(pid, planId){ return pid+":"+planId; }
-
-  function _findStrategyForWorkbench(wbNode){
-    var state = Canvas.store.state;
-    var edge = state.edges.find(function(e){
-      return e.target===wbNode.id && e.targetHandle==="plan" && e.sourceHandle==="plan";
-    });
-    return edge ? (state.nodes.find(function(n){ return n.id===edge.source && n.type==="strategy"; }) || null) : null;
-  }
-
-  async function _pollRebuildFullJob(wbNode, jobId){
-    var pid = Canvas.store.getProjectId();
-    var planId = (wbNode.data||{}).plan_id || "";
-    var key = _rebuildFullLockKey(pid, planId);
-    var job = null;
-    var startedAt = Date.now();
-    var polls = 0;
-    var maxPolls = 360;
-    var maxElapsedMs = 30*60*1000;
-    try{
-      while(polls < maxPolls && (Date.now()-startedAt) < maxElapsedMs){
-        var response = await Canvas.api.getRebuildFullJob(pid, jobId);
-        if(!response || response.status!=="ok" || !response.job){
-          throw new Error((response&&response.message)||"整片任务查询失败");
-        }
-        job = response.job;
-        Canvas.store.updateNode(wbNode.id, {
-          full_video_job_id: jobId,
-          full_video_status: job.status || "running",
-          full_video_stage: job.stage || "",
-          full_video_task_id: job.task_id || "",
-          full_video_message: job.message || "",
-          full_video_error: job.error || "",
-        });
-        if(job.status==="completed" || job.status==="failed" || job.status==="submission_unknown") break;
-        polls++;
-        await new Promise(function(resolve){ setTimeout(resolve, 5000); });
-      }
-      if(!job || (job.status!=="completed" && job.status!=="failed" && job.status!=="submission_unknown")){
-        throw new Error("整片任务前端轮询超时；任务和 taskId 已持久化，可继续查询，不会重提")
-      }
-      if(job.status==="completed" && job.result && job.result.plan){
-        var strategyNode = _findStrategyForWorkbench(wbNode);
-        if(strategyNode){
-          Canvas.store.updateNode(strategyNode.id, {plan:job.result.plan});
-          var freshStrategy = Canvas.store.state.nodes.find(function(n){ return n.id===strategyNode.id; }) || strategyNode;
-          var freshWorkbench = Canvas.store.state.nodes.find(function(n){ return n.id===wbNode.id; }) || wbNode;
-          createOrSyncWorkbenchFromPlan(freshStrategy, freshWorkbench);
-        }
-        Canvas.store.updateNode(wbNode.id, {
-          full_video_status:"completed", full_video_stage:"finished",
-          full_video_url:job.result.video_url||"", full_video_ref:job.result.video_ref||"",
-          full_video_task_id:job.result.task_id||job.task_id||"", full_video_error:"",
-        });
-        Canvas.toast("整片生成并回拆完成，已返回剪辑工作台","ok",5000);
-        return {ok:true, job:job};
-      }
-      var error = (job&&job.error) || (job&&job.message) || "整片任务失败";
-      Canvas.toast((job&&job.status==="submission_unknown"?"整片提交结果未知，已禁止重提：":"整片任务失败：")+error,"error",6000);
-      return {ok:false, reason:error, job:job};
-    }catch(error){
-      Canvas.store.updateNode(wbNode.id,{full_video_error:error.message,full_video_message:error.message});
-      Canvas.toast(error.message,"error",6000);
-      return {ok:false,reason:error.message};
-    }finally{
-      delete _rebuildFullSubmitLocks[key];
-      if(Canvas.workbench&&Canvas.workbench.rerender){ Canvas.workbench.rerender(); }
-    }
-  }
-
-  async function generateRebuildFullVideo(wbNode){
-    var pid = Canvas.store.getProjectId();
-    var d = wbNode.data || {};
-    var planId = d.plan_id || "";
-    if(!pid || !planId){ Canvas.toast("缺少项目ID或计划ID","error"); return {ok:false}; }
-    if(d.rebuild_pipeline!=="full_video_v2"){ Canvas.toast("当前计划不是整片复刻流程","warn"); return {ok:false}; }
-    if(!isGenerationAvailable("video_generation")){ Canvas.toast(getGenerationDisabledReason("video_generation")||"生成服务已暂停","warn"); return {ok:false}; }
-    var key = _rebuildFullLockKey(pid, planId);
-    if(_rebuildFullSubmitLocks[key]){ Canvas.toast("整片任务正在执行，不会重复提交","warn"); return {ok:false}; }
-    var confirmed = await new Promise(function(resolve){
-      Canvas.modal({
-        title:"一键复刻整片生成 — 费用确认",
-        body:Canvas.h("div",{},[
-          Canvas.h("div",{class:"cv-cost-warn",html:"<b>费用风险：</b>将向 PicoSpark 提交 <b>1 个</b> 9:16 整片视频任务。不生成锚点图，成片回拆与 FFmpeg 切片不产生额外生成费用。"}),
-          Canvas.h("div",{style:"margin-top:8px;color:var(--muted)"},"POST 超时会标记 submission_unknown，系统不会盲目重提。"),
-        ]),
-        buttons:[
-          {label:"取消",onClick:function(){resolve(false);}},
-          {label:"确认生成整片（产生费用）",onClick:function(){resolve(true);return true;}},
-        ],
-      });
-    });
-    if(!confirmed) return {ok:false,reason:"用户取消"};
-    _rebuildFullSubmitLocks[key] = true;
-    Canvas.store.updateNode(wbNode.id,{full_video_status:"submitting",full_video_stage:"submitting",full_video_error:""});
-    try{
-      var response = await Canvas.api.generateRebuildFullVideo(pid, planId, {generation_version:1});
-      if(!response || !(response.status==="queued" || response.status==="ok") || !response.job_id){
-        if(response && response.job_id && (response.status==="submission_unknown" || response.status==="failed")){
-          Canvas.store.updateNode(wbNode.id,{full_video_job_id:response.job_id,full_video_status:response.status});
-          delete _rebuildFullSubmitLocks[key];
-          return _pollRebuildFullJob(wbNode,response.job_id);
-        }
-        throw new Error((response&&response.message)||"整片任务启动失败");
-      }
-      Canvas.store.updateNode(wbNode.id,{full_video_job_id:response.job_id,full_video_status:"queued"});
-      return _pollRebuildFullJob(wbNode,response.job_id);
-    }catch(error){
-      delete _rebuildFullSubmitLocks[key];
-      Canvas.store.updateNode(wbNode.id,{full_video_status:"failed",full_video_error:error.message});
-      Canvas.toast(error.message,"error",5000);
-      return {ok:false,reason:error.message};
-    }
-  }
-
-  async function continueRebuildFullVideo(wbNode){
-    var jobId = (wbNode.data||{}).full_video_job_id || "";
-    if(!jobId){ Canvas.toast("没有可继续查询的整片任务","warn"); return {ok:false}; }
-    return _pollRebuildFullJob(wbNode,jobId);
-  }
-
   // 单镜头生成：调用 executeShot API，轮询，回填 generationShots
   async function generateWorkbenchShot(wbNode, shotId, forceRegenerate, _confirmed){
     var pid = Canvas.store.getProjectId();
     if(!pid){ Canvas.toast("无项目 ID","error"); return {ok:false,reason:"无项目"}; }
     var d = wbNode.data || {};
-    if(d.is_rebuild && d.rebuild_pipeline==="full_video_v2" && d.full_video_status!=="completed"){
-      Canvas.toast("请先完成单次整片生成和实际成片回拆；回拆前禁止单镜付费提交","warn",5000);
-      return {ok:false,reason:"full_video_not_completed"};
-    }
     var genShots = d.generationShots || [];
     var gs = genShots.find(function(s){ return s.shot_id === shotId; });
     if(!gs){ Canvas.toast("未找到镜头"+shotId,"warn"); return {ok:false,reason:"未找到镜头"}; }
@@ -2432,7 +2296,14 @@ Canvas.actions = (function(){
       return s.shot_id === gs.shot_id ? Object.assign({}, s, gs) : s;
     });
     Canvas.store.updateNode(wbNode.id, { generationShots: genShots });
-    Canvas.view && Canvas.view.render && Canvas.view.render();
+    // 不全量 render 画布——只更新工作台节点内的状态文字，避免画布闪烁和弹窗被退出
+    var nodeEl = document.querySelector('[data-node-id="' + wbNode.id + '"]');
+    if(nodeEl){
+      var statusEl = nodeEl.querySelector('.cv-wb-gen-statusline');
+      if(statusEl && gs.status){
+        statusEl.textContent = gs.status + (gs.error ? ' \u00b7 ' + gs.error : '');
+      }
+    }
   }
 
   // 从 generationShots + audioMode + subtitleMode 构建 EDL
@@ -2586,14 +2457,6 @@ Canvas.actions = (function(){
     var pid = Canvas.store.getProjectId();
     if(!pid) return;
     var wbNodes = s.nodes.filter(function(n){ return n.type==="editing_workbench" && n.data && n.data.generationShots; });
-    // 整片任务恢复只做 GET 查询，绝不再走生成 POST。
-    for(var fi=0; fi<wbNodes.length; fi++){
-      var fullData = wbNodes[fi].data || {};
-      if(fullData.rebuild_pipeline==="full_video_v2" && fullData.full_video_job_id &&
-          ["queued","running","submitting","submitted","polling","reanalyzing"].indexOf(fullData.full_video_status)>=0){
-        try{ await continueRebuildFullVideo(wbNodes[fi]); }catch(_fullResumeError){}
-      }
-    }
     // Collect all non-terminal tasks across all workbenches
     var tasks = [];
     for(var wi=0; wi<wbNodes.length; wi++){
@@ -2642,14 +2505,6 @@ Canvas.actions = (function(){
     var d = wbNode.data || {};
     var genShots = d.generationShots || [];
     if(!genShots.length){ Canvas.toast("无分镜数据","warn"); return; }
-    if(d.is_rebuild && d.rebuild_pipeline==="full_video_v2"){
-      if(d.full_video_status!=="completed"){
-        return generateRebuildFullVideo(wbNode);
-      }
-      _syncWorkbenchEdl(wbNode);
-      Canvas.toast("整片已生成并回拆，直接进入本地 FFmpeg 渲染","ok");
-      return runWorkbenchRender(wbNode);
-    }
 
     // P0-3: check input_blockers before any POST/cost confirmation — recompute from live
     // canvas state; persisted value may be stale after user补连/断开 inputs.
@@ -2676,8 +2531,8 @@ Canvas.actions = (function(){
       }
     }
 
-    // 检查需产品图的镜头是否有产品图
-    var needsImage = genReplaceShots.length > 0;
+    // 检查需产品图的镜头是否有产品图（rebuild 策略不需要产品图）
+    var needsImage = genReplaceShots.length > 0 && !(d.is_rebuild);
     if(needsImage && (!inputs.images || !inputs.images.length)){
       Canvas.toast("预检失败：生成替换镜头需要产品图","warn");
       return {ok:false,reason:"缺产品图"};
@@ -2737,7 +2592,7 @@ Canvas.actions = (function(){
         Canvas.toast("镜头"+gs.shot_id+" 已在生成中，跳过","warn");
         continue;
       }
-      var result = await generateWorkbenchShot(wbNode, gs.shot_id, false, true);
+      var result = await generateWorkbenchShot(wbNode, gs.shot_id, gs.status==="failed", true);
       if(!result.ok){
         if(failStrategy === "stop_on_error"){
           Canvas.toast("镜头"+gs.shot_id+" 失败，已停止（遇错停止策略）","error",5000);
@@ -3230,7 +3085,6 @@ Canvas.actions = (function(){
   return { runAnalyze, retryVisualAnalysis, runPlan, applyConfirm, runTask, runTaskAuto, dryRun, offerUpload, findConnected, uploadAnchorImage, confirmAnchorImage, openImageEditor, showAnchorHistory, regenerateAnchorImage,
     isGenerationAvailable, getGenerationDisabledReason, loadCapabilities, isAnyGenerationDisabled, collectProductImages, autoCreateDownstreamChain, ensureWorkbenchForPlan, createOrSyncWorkbenchFromPlan, createOrSyncWorkbenchAtPosition, _syncConnectedWorkbenches,
     resumeCompletedShotJobs, generateWorkbenchShot, batchGenerateWorkbench, continueQueryWorkbenchShot, resumeWorkbenchShotJobs, _syncWorkbenchEdl,
-    generateRebuildFullVideo, continueRebuildFullVideo,
     getUpstreamPlan, syncPlanDownstream, collectStateReferenceAssets,
     getPendingShots, getConfirmDecisions, setConfirmDecision, validateConfirm, REPLACE_STATES,
     STATE_REF_PORTS, STATE_LABELS,

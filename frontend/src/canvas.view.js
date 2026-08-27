@@ -44,6 +44,24 @@ Canvas.modal = function(opts){
   return {close, box};
 };
 
+// Electron does not support window.prompt(); use modal instead
+Canvas.prompt = function(title, defaultValue){
+  return new Promise(function(resolve){
+    var input=Canvas.h("input",{class:"cv-field-input",style:"width:100%;background:#171929;border:1px solid #2f3158;color:#e7e9f5;border-radius:7px;padding:8px 10px;font-size:13px;box-sizing:border-box"});
+    input.value=defaultValue||"";
+    setTimeout(function(){input.focus();},50);
+    var m=Canvas.modal({
+      title: title||"Input",
+      body: Canvas.h("div",{},[input]),
+      buttons:[
+        {label:"Cancel",onClick:function(){ resolve(null); }},
+        {label:"OK",onClick:function(){ var v=input.value.trim(); resolve(v||null); }},
+      ],
+    });
+    input.addEventListener("keydown",function(e){ if(e.key==="Enter"){ var v=input.value.trim(); m.close(); resolve(v||null); } if(e.key==="Escape"){ m.close(); resolve(null); } });
+  });
+};
+
 Canvas.dom = { root:null, stage:null, world:null, edges:null, minimap:null };
 
 Canvas.view = (function(){
@@ -459,7 +477,7 @@ Canvas.view = (function(){
         const warns=d.plan.warnings||[];
         const nc=est.needs_confirmation||0;
         box.appendChild(Canvas.h("div",{class:"cv-meta",style:"color:#7ee3b8;margin-top:4px"}, "✅ 计划 "+d.plan.plan_id.slice(0,8)));
-        if(d.plan.strategy==="rebuild" && d.plan.confirmation_status && d.plan.rebuild_pipeline !== "full_video_v2"){
+        if(d.plan.strategy==="rebuild" && d.plan.confirmation_status){
           box.appendChild(Canvas.h("div",{class:"cv-meta",style:"color:"+(d.plan.confirmation_status==="confirmed"?"#7ee3b8":"#f0c674")}, d.plan.confirmation_status==="confirmed"?"已确认，可生成":"待确认脚本"));
         }
         box.appendChild(Canvas.h("div",{class:"cv-meta"}, "生成 "+(est.generated_clips||0)+" 片 · 复用 "+(est.reused_clips||0)+" 片"+(nc?(" · 待确认 "+nc+" 镜"):"")+" · 产品图 "+(d.plan.product_image_count||0)+" 张"));
@@ -613,17 +631,12 @@ Canvas.view = (function(){
       wbToolbar.appendChild(Canvas.h("span",{class:"cv-wb-inline-info"}, "分镜 "+genShots.length+" · 生成镜头 "+genCount+" · 就绪 "+readyCount+" · 渲染："+renderSt));
       // 顶部操作按钮
       var wbBtns=Canvas.h("div",{class:"cv-wb-inline-btns"});
-      var isFullVidRebuild = false; // rebuild no longer uses full_video_v2
-      if(!isFullVidRebuild && !(d.is_rebuild)){
+      if(!(d.is_rebuild)){
         wbBtns.appendChild(Canvas.h("button",{class:"cv-mini-btn",onclick:function(ev){ev.stopPropagation();Canvas.actions.confirmAllAnchors(node);}},"确认全部待确认图片"));
       }
       var batchBtn=Canvas.h("button",{class:"cv-mini-btn",onclick:function(ev){ev.stopPropagation();
-        if(isFullVidRebuild && Canvas.actions.generateRebuildFullVideo){
-          Canvas.actions.generateRebuildFullVideo(node);
-        } else {
-          Canvas.actions.batchGenerateWorkbench(node);
-        }
-      }}, isFullVidRebuild ? "生成完整视频" : "批量生成视频");
+        Canvas.actions.batchGenerateWorkbench(node);
+      }}, "批量生成视频");
       var renderBtn=Canvas.h("button",{class:"cv-mini-btn",onclick:function(ev){ev.stopPropagation();Canvas.actions.runWorkbenchRender(node);}},"合成并导出");
       var fullBtn=Canvas.h("button",{class:"cv-mini-btn",onclick:function(ev){ev.stopPropagation();Canvas.actions.openWorkbenchEditor(node);}},"全屏");
       if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
@@ -919,9 +932,7 @@ Canvas.workbench = (function(){
 
     // 按钮区
     var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
-    var batchLabel=(d.rebuild_pipeline==="full_video_v2")
-      ? ((d.full_video_status||"pending")==="completed"?"使用回拆分镜本地合成":"生成整片（1个任务）")
-      : "批量生成并合成";
+    var batchLabel="批量生成视频";
     var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},batchLabel);
     var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"仅渲染导出");
     if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
@@ -938,7 +949,6 @@ Canvas.workbench = (function(){
   function renderGenShotCard(gs,i,wbNode){
     // 向后兼容：补全新字段
     gs = _ensureShotFields(gs);
-    var isFullVideoFlow=!!(wbNode.data&&wbNode.data.is_rebuild&&wbNode.data.rebuild_pipeline==="full_video_v2");
     var card=Canvas.h("div",{class:"cv-wb-gen-card"});
     // 头部
     var head=Canvas.h("div",{class:"cv-wb-gen-head"});
@@ -949,29 +959,13 @@ Canvas.workbench = (function(){
     head.appendChild(Canvas.h("span",{class:"cv-wb-gen-proc",style:"color:"+procColor},procText));
     card.appendChild(head);
 
-    // rebuild 策略：两栏（分镜提示词 | 分镜视频）
+    // rebuild 策略：只展示分镜视频（单栏放大），点击弹出提示词+按钮
     if(wbNode.data && wbNode.data.is_rebuild){
-      var cols=Canvas.h("div",{class:"cv-wb-gen-3col",style:"grid-template-columns:1fr 1fr"});
+      var cols=Canvas.h("div",{class:"cv-wb-gen-3col",style:"grid-template-columns:1fr"});
 
-      // === 第1栏：分镜提示词 ===
-      var col1=Canvas.h("div",{class:"cv-wb-gen-col"});
-      col1.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},"分镜提示词"));
-      var promptBox=Canvas.h("div",{class:"cv-wb-gen-imgbox",style:"height:auto;min-height:120px;overflow-y:auto;cursor:pointer"});
-      var vp=gs.video_prompt||gs.prompt||"";
-      if(vp){
-        promptBox.appendChild(Canvas.h("div",{style:"font-size:10px;line-height:1.5;color:#cfd2ee;padding:6px;white-space:pre-wrap;word-break:break-all"},vp));
-        promptBox.onclick=function(ev){ ev.stopPropagation(); _openPromptOverlay("video",wbNode,gs,ev); };
-      } else {
-        promptBox.appendChild(Canvas.h("div",{class:"cv-wb-gen-imgbox-empty"},"暂无提示词"));
-        promptBox.style.cursor="default";
-      }
-      col1.appendChild(promptBox);
-      cols.appendChild(col1);
-
-      // === 第2栏：分镜视频 ===
       var col3=Canvas.h("div",{class:"cv-wb-gen-col"});
       col3.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},"分镜视频"));
-      var box3=Canvas.h("div",{class:"cv-wb-gen-imgbox cv-wb-gen-video-box"});
+      var box3=Canvas.h("div",{class:"cv-wb-gen-imgbox cv-wb-gen-video-box",style:"height:160px"});
       var vidUrl=gs.active_video_url||gs.result_url||"";
       var isGen=/执行中|生成中|generating|queued|running|轮询|提交|submitting|polling/.test(gs.status||"");
       if(vidUrl){
@@ -995,7 +989,7 @@ Canvas.workbench = (function(){
         box3.style.cursor="default";
       }
       col3.appendChild(box3);
-      var vStatusText=isGen?"生成中…":({missing:"未生成",pending:"待生成",generating:"生成中",completed:"已生成",failed:"失败"}[gs.video_status]||"未生成");
+      var vStatusText=isGen?"生成中…":({missing:"未生成",pending:"待生成",generating:"生成中",completed:"已生成",failed:"失败",outdated:"已过时"}[gs.video_status]||"未生成");
       var sClass=isGen?"generating":(gs.video_status||"missing");
       col3.appendChild(Canvas.h("div",{class:"cv-wb-gen-videostatus "+sClass},vStatusText));
       if(gs.task_id){
@@ -1006,11 +1000,11 @@ Canvas.workbench = (function(){
       card.appendChild(cols);
     } else {
     // 原三栏布局（非 rebuild 策略）
-    var cols=Canvas.h("div",{class:"cv-wb-gen-3col",style:isFullVideoFlow?"grid-template-columns:1fr 1fr":""});
+    var cols=Canvas.h("div",{class:"cv-wb-gen-3col"});
 
     // === 第1栏：原参考图（只读） ===
     var col1=Canvas.h("div",{class:"cv-wb-gen-col"});
-    col1.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},isFullVideoFlow?"回拆画面信息":"原参考图"));
+    col1.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},"原参考图"));
     var box1=Canvas.h("div",{class:"cv-wb-gen-imgbox"});
     if(gs.source_frame_url){
       var img1=Canvas.h("img",{src:gs.source_frame_url,alt:"原参考图",loading:"lazy"});
@@ -1025,16 +1019,14 @@ Canvas.workbench = (function(){
       box1.style.cursor="zoom-in";
       box1.onclick=function(ev){ ev.stopPropagation(); _previewImage(gs.thumbnail_url); };
     } else {
-      box1.appendChild(Canvas.h("div",{class:"cv-wb-gen-imgbox-empty"},isFullVideoFlow?(gs.shot_description||gs.new_scene_description||"整片完成后显示实际回拆画面"):"无参考图"));
+      box1.appendChild(Canvas.h("div",{class:"cv-wb-gen-imgbox-empty"},"无参考图"));
       box1.style.cursor="default";
     }
     col1.appendChild(box1);
-    col1.appendChild(Canvas.h("div",{class:"cv-wb-gen-imgstatus"},isFullVideoFlow?(gs.full_video_split?"实际成片回拆":"计划分镜"):(gs.source_frame_url?"原片帧":"无")));
+    col1.appendChild(Canvas.h("div",{class:"cv-wb-gen-imgstatus"},gs.source_frame_url?"原片帧":"无"));
     cols.appendChild(col1);
 
     // === 第2栏：锚点图（可修改） ===
-    // 整片一键复刻不存在图片/锚点图生成环节，该栏完全不渲染。
-    if(!isFullVideoFlow){
     var col2=Canvas.h("div",{class:"cv-wb-gen-col"});
     col2.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},"锚点图"));
     var box2=Canvas.h("div",{class:"cv-wb-gen-imgbox"});
@@ -1135,15 +1127,14 @@ Canvas.workbench = (function(){
     }
     col2.appendChild(aBtns);
     cols.appendChild(col2);
-    }
 
     // === 第3栏：分镜视频 ===
     var col3=Canvas.h("div",{class:"cv-wb-gen-col"});
-    col3.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},isFullVideoFlow?"整片回拆片段":"分镜视频"));
+    col3.appendChild(Canvas.h("div",{class:"cv-wb-gen-col-label"},"分镜视频"));
     var box3=Canvas.h("div",{class:"cv-wb-gen-imgbox cv-wb-gen-video-box"});
     var vidUrl=gs.active_video_url||gs.result_url||"";
     if(vidUrl){
-      var vid=Canvas.h("video",{src:vidUrl,preload:"metadata",poster:isFullVideoFlow?"":(gs.active_anchor_url||""),style:"width:100%;height:100%;object-fit:contain;border-radius:5px;background:#000"});
+      var vid=Canvas.h("video",{src:vidUrl,preload:"metadata",poster:(gs.active_anchor_url||""),style:"width:100%;height:100%;object-fit:contain;border-radius:5px;background:#000"});
       box3.appendChild(vid);
       var playBtn=Canvas.h("div",{class:"cv-wb-gen-play-btn"},"▶");
       box3.appendChild(playBtn);
@@ -1166,7 +1157,7 @@ Canvas.workbench = (function(){
     var vStatusText={missing:"未生成",pending:"待生成",generating:"生成中",completed:"已生成",failed:"失败",outdated:"已过时"}[gs.video_status]||gs.video_status||"未生成";
     col3.appendChild(Canvas.h("div",{class:"cv-wb-gen-videostatus "+(gs.video_status||"missing")},vStatusText));
     var vVer=_activeVideoVersion(gs);
-    if(!isFullVideoFlow && vVer && vVer.anchor_asset_id){
+    if(vVer && vVer.anchor_asset_id){
       col3.appendChild(Canvas.h("div",{class:"cv-wb-gen-vidinfo"},"由锚点 v"+(vVer.anchor_version||"?")+"生成"));
     }
     if(gs.task_id){
@@ -1178,11 +1169,9 @@ Canvas.workbench = (function(){
 
     // 精简状态行（不展开详细技术信息）
     var statusParts = [];
-    if(!isFullVideoFlow){
-      if(gs.anchor_status === "confirmed") statusParts.push("图片已确认");
-      else if(gs.anchor_status === "needs_confirmation") statusParts.push("图片待确认");
-      else if(gs.anchor_status === "missing") statusParts.push("尚未生成图片");
-    }
+    if(gs.anchor_status === "confirmed") statusParts.push("图片已确认");
+    else if(gs.anchor_status === "needs_confirmation") statusParts.push("图片待确认");
+    else if(gs.anchor_status === "missing") statusParts.push("尚未生成图片");
     if(gs.video_status === "completed") statusParts.push("视频 " + Number(gs.duration||0).toFixed(2) + "s");
     else if(gs.video_status === "outdated") statusParts.push("视频已过时");
     else if(gs.video_status === "missing" || !gs.active_video_asset_id) statusParts.push("尚未生成视频");
@@ -1198,9 +1187,7 @@ Canvas.workbench = (function(){
     if(gs.processing==="generate_replace"){
       var genDisabled=Canvas.actions&&Canvas.actions.isGenerationAvailable&&!Canvas.actions.isGenerationAvailable("video_generation");
       var canGenerate=(wbNode.data&&wbNode.data.is_rebuild)||gs.anchor_status==="confirmed"||gs.confirmed_anchor_asset_id;
-      if(isFullVideoFlow && (wbNode.data||{}).full_video_status!=="completed"){
-        acts.appendChild(Canvas.h("span",{class:"cv-wb-gen-reuse",style:"color:#f0a04b"},"等待整片生成与回拆，暂不允许单镜提交"));
-      } else if(!canGenerate && gs.processing==="generate_replace" && !gs.confirmed_anchor_asset_id && !(wbNode.data&&wbNode.data.is_rebuild)){
+      if(!canGenerate && gs.processing==="generate_replace" && !gs.confirmed_anchor_asset_id && !(wbNode.data&&wbNode.data.is_rebuild)){
         acts.appendChild(Canvas.h("span",{class:"cv-wb-gen-reuse",style:"color:#f0a04b"},"需确认锚点图后生成"));
       } else if(st==="pending"||st==="failed"||st==="missing"||st==="未生成"){
         var genBtn=Canvas.h("button",{class:"cv-mini-btn",onclick:function(ev){ev.stopPropagation();Canvas.actions.generateWorkbenchShot(wbNode,gs.shot_id,false);}},canGenerate?"生成视频":"生成（未确认）");
@@ -1345,357 +1332,43 @@ Canvas.workbench = (function(){
     _closePromptOverlay();
     if(!wbNode||!gs) return;
     gs=_ensureShotFields(gs);
-
-    // 获取策略上下文（从实际连线读取，不使用静态摘要）
-    var s=Canvas.store.state;
-    var stratNode=null;
-    var planEdge=s.edges.find(function(e){return e.target===wbNode.id && e.targetHandle==="plan" && e.kind==="data";});
-    if(planEdge){ stratNode=s.nodes.find(function(n){return n.id===planEdge.source;}); }
-    var stratKey=(stratNode&&stratNode.data&&stratNode.data.strategy)||"replace";
-    var stratMeta=Canvas.STRATEGIES[stratKey]||{name:"未知策略",summary:""};
-    var stratName=stratMeta.name;
-
-    // 读取策略节点上用户填写的目标和要求
-    var stratTarget="";
-    if(stratNode&&stratNode.data){
-      var mp=stratNode.data.materialProfile||{};
-      if(mp.target_material) stratTarget="目标："+mp.target_material;
-      if(stratNode.data.targetMaterial) stratTarget="目标："+stratNode.data.targetMaterial;
+    var bg=Canvas.h("div",{class:"cv-modal-bg"});
+    var panel=Canvas.h("div",{style:"background:#1a1d2e;border-radius:14px;padding:20px;max-width:800px;width:92vw;max-height:85vh;overflow:auto;display:flex;gap:16px"});
+    // Left: prompt + buttons
+    var left=Canvas.h("div",{style:"flex:1;min-width:0;display:flex;flex-direction:column;gap:8px"});
+    left.appendChild(Canvas.h("h3",{style:"margin:0;font-size:14px;color:#e7e9f5"},"镜头"+gs.shot_id+" 提示词"));
+    var promptText=gs.video_prompt||gs.prompt||"";
+    var promptBox=Canvas.h("div",{style:"font-size:11px;line-height:1.6;color:#cfd2ee;padding:8px;background:#171929;border:1px solid #2f3158;border-radius:6px;max-height:200px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;flex:1"},promptText);
+    left.appendChild(promptBox);
+    var editTa=Canvas.h("textarea",{style:"width:100%;height:80px;background:#171929;border:1px solid #2f3158;color:#e7e9f5;border-radius:6px;padding:6px;font-size:11px;box-sizing:border-box;resize:vertical"});
+    editTa.value=gs.video_prompt_snapshot||promptText||"";
+    editTa.style.display="none";
+    left.appendChild(editTa);
+    var btns=Canvas.h("div",{style:"display:flex;gap:6px;flex-wrap:wrap"});
+    btns.appendChild(Canvas.h("button",{class:"cv-mini-btn",onclick:function(){try{navigator.clipboard&&navigator.clipboard.writeText(promptText);Canvas.toast("已复制","ok",1500);}catch(_){}}},"复制"));
+    btns.appendChild(Canvas.h("button",{class:"cv-mini-btn",onclick:function(){editTa.style.display=editTa.style.display==="none"?"block":"none";if(editTa.style.display==="block")editTa.focus();}},"编辑"));
+    btns.appendChild(Canvas.h("button",{class:"cv-mini-btn",style:"border-color:#7ee3b8;color:#7ee3b8",onclick:function(){var d=editTa.value;if(d!==undefined){_savePromptDraft(wbNode,gs.shot_id,"video",d);Canvas.toast("已保存","ok",1500);promptText=d;promptBox.textContent=d;}}},"保存"));
+    btns.appendChild(Canvas.h("button",{class:"cv-mini-btn",style:"border-color:#8a7aff;color:#8a7aff",onclick:function(){_closePromptOverlay();Canvas.actions&&Canvas.actions.generateWorkbenchShot&&Canvas.actions.generateWorkbenchShot(wbNode,gs.shot_id,true);}},"重新生成视频"));
+    left.appendChild(btns);
+    panel.appendChild(left);
+    // Right: video (large)
+    var vidUrl=gs.active_video_url||gs.result_url||"";
+    if(vidUrl){
+      var right=Canvas.h("div",{style:"flex:1;min-width:0"});
+      var vid=Canvas.h("video",{src:vidUrl,controls:"",autoplay:"",style:"width:100%;border-radius:6px;background:#000"});
+      right.appendChild(vid);
+      panel.appendChild(right);
     }
-
-    // 读取实际连线到策略节点的产品图（不是全画布图片）
-    var connectedImageNodes=[];
-    if(stratNode){
-      s.edges.forEach(function(e){
-        if(e.target===stratNode.id && e.targetHandle==="image" && e.kind==="data"){
-          var imgNode=s.nodes.find(function(n){return n.id===e.source;});
-          if(imgNode&&imgNode.data&&(imgNode.data.url||imgNode.data.assetId)){
-            connectedImageNodes.push(imgNode);
-          }
-        }
-      });
-    }
-    var imageCount=connectedImageNodes.length;
-
-    // 构建浮层
-    var bg=Canvas.h("div",{class:"cv-prompt-overlay-bg"});
-    bg.addEventListener("mousedown",function(e){ if(e.target===bg) _closePromptOverlay(); });
-
-    var panel=Canvas.h("div",{class:"cv-prompt-overlay"});
-    var maxH=Math.round(window.innerHeight*0.75);
-    panel.style.maxHeight=maxH+"px";
-
-    // 标题
-    var title=type==="image"?"镜头"+gs.shot_id+" · 图片生成":"镜头"+gs.shot_id+" · 视频生成";
-    panel.appendChild(Canvas.h("div",{class:"cv-prompt-ov-title"},title));
-
-    // 继承自
-    var inheritRow=Canvas.h("div",{class:"cv-prompt-ov-inherit"});
-    inheritRow.appendChild(Canvas.h("span",{class:"cv-prompt-ov-inherit-label"},"继承自："));
-    var inheritText=stratName+" · 镜头"+gs.shot_id;
-    if(type==="video") inheritText+=" · 已确认图片";
-    else inheritText+=" · 产品图×"+imageCount;
-    inheritRow.appendChild(Canvas.h("span",{class:"cv-prompt-ov-inherit-val"},inheritText));
-    panel.appendChild(inheritRow);
-
-    // 可折叠策略要求
-    var stratReqParts=[];
-    if(stratMeta.summary) stratReqParts.push(stratMeta.summary);
-    if(stratTarget) stratReqParts.push(stratTarget);
-    if(gs.target_material) stratReqParts.push("镜头原料："+gs.target_material);
-    if(gs.required_reference_states&&gs.required_reference_states.length) stratReqParts.push("需补状态图："+gs.required_reference_states.join(", "));
-    if(stratReqParts.length){
-      var stratToggle=Canvas.h("div",{class:"cv-prompt-ov-strat-toggle",onclick:function(){
-        var d=this.nextElementSibling;
-        d.style.display=d.style.display==="none"?"block":"none";
-      }},"策略要求 ▶");
-      var stratBody=Canvas.h("div",{class:"cv-prompt-ov-strat-body",style:"display:none"});
-      stratReqParts.forEach(function(p){ stratBody.appendChild(Canvas.h("div",{},p)); });
-      panel.appendChild(stratToggle);
-      panel.appendChild(stratBody);
-    }
-
-    // 内容区（可滚动）
-    var content=Canvas.h("div",{class:"cv-prompt-ov-content"});
-
-    if(type==="image"){
-      content.appendChild(_buildImagePromptSection(gs));
-    } else {
-      content.appendChild(_buildVideoPromptSection(gs));
-    }
-
-    panel.appendChild(content);
-
-    // 有未保存修改时关闭前提示
-    bg._hasUnsaved=false;
-    bg._checkUnsaved=function(){
-      var ta=panel.querySelector(".cv-prompt-ov-edit");
-      if(!ta||ta.readOnly) return false;
-      var type2=type;
-      var draft=ta.value;
-      var saved=type2==="image"?gs.image_prompt_draft:gs.video_prompt_draft;
-      return draft!==(saved||"");
-    };
-    var origCloseBg=bg.addEventListener;
-    bg.addEventListener("mousedown",function(e){
-      if(e.target!==bg) return;
-      if(bg._checkUnsaved && bg._checkUnsaved()){
-        if(!confirm("有未保存的修改，确定关闭？")) return;
-      }
-      _closePromptOverlay();
-    });
-
-    // 底部操作栏
-    var foot=Canvas.h("div",{class:"cv-prompt-ov-foot"});
-    var copyBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){
-      var ta=panel.querySelector(".cv-prompt-ov-edit");
-      if(ta){ try{navigator.clipboard&&navigator.clipboard.writeText(ta.value);Canvas.toast("已复制","ok",1500);}catch(_){} }
-    }},"复制");
-    var editBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){
-      var ta=panel.querySelector(".cv-prompt-ov-edit");
-      if(ta){
-        ta.readOnly=!ta.readOnly;
-        if(!ta.readOnly){
-          ta.focus();
-          // 实时更新预览
-          ta.addEventListener("input",function(){
-            var pvBody=panel.querySelector(".cv-prompt-ov-preview-body");
-            if(pvBody){
-              var previewText=[
-                gs.shot_description||"",
-                gs.prompt_cn||"",
-                ta.value,
-              ].filter(Boolean).join("\n+\n");
-              pvBody.textContent=previewText||"暂无内容";
-            }
-          });
-        }
-        editBtn.textContent=ta.readOnly?"编辑":"完成编辑";
-      }
-    }},"编辑");
-    var restoreBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){
-      var ta=panel.querySelector(".cv-prompt-ov-edit");
-      var snap=type==="image"?gs.image_prompt_snapshot:gs.video_prompt_snapshot;
-      var orig=type==="image"?(gs.prompt_cn||gs.shot_description||""):(gs.prompt_cn||gs.shot_description||"");
-      if(ta){ ta.value=snap||orig||""; Canvas.toast("已恢复","ok",1500); }
-    }},"恢复AI版本");
-    var saveBtn=Canvas.h("button",{class:"cv-tb-btn",style:"border-color:#7ee3b8;color:#7ee3b8",onclick:function(){
-      var ta=panel.querySelector(".cv-prompt-ov-edit");
-      if(!ta) return;
-      var draft=ta.value;
-      _savePromptDraft(wbNode,gs.shot_id,type,draft);
-      Canvas.toast("提示词草稿已保存","ok",2000);
-      // 更新浮层中的预览
-      var pvBody=panel.querySelector(".cv-prompt-ov-preview-body");
-      if(pvBody){
-        var previewText=[
-          gs.shot_description||"",
-          gs.prompt_cn||"",
-          draft,
-        ].filter(Boolean).join("\n+\n");
-        pvBody.textContent=previewText||"暂无内容";
-      }
-      // 更新修改提示
-      var modDiv=panel.querySelector(".cv-prompt-ov-modified");
-      if(modDiv) modDiv.remove();
-    }},"保存");
-    var regenBtn=Canvas.h("button",{class:"cv-tb-btn",style:"border-color:#8a7aff;color:#8a7aff",onclick:function(){
-      // 检查未保存修改
-      if(bg._checkUnsaved && bg._checkUnsaved()){
-        if(!confirm("有未保存的提示词修改，重新生成将使用已保存的版本。继续？")) return;
-      }
-      _closePromptOverlay();
-      if(type==="image"){
-        // 图片重新生成：通过工作台卡片的锚点图操作
-        if(Canvas.actions&&Canvas.actions.regenerateAnchorImage){
-          Canvas.actions.regenerateAnchorImage(wbNode,gs.shot_id);
-        } else {
-          Canvas.toast("图片重新生成请通过工作台卡片操作","warn",3000);
-        }
-      } else {
-        if(Canvas.actions&&Canvas.actions.generateWorkbenchShot){
-          Canvas.actions.generateWorkbenchShot(wbNode,gs.shot_id,true);
-        }
-      }
-    }},type==="image"?"重新生成图片":"重新生成视频");
-
-    foot.appendChild(copyBtn);
-    foot.appendChild(editBtn);
-    foot.appendChild(restoreBtn);
-    foot.appendChild(saveBtn);
-    foot.appendChild(regenBtn);
-    panel.appendChild(foot);
-
     bg.appendChild(panel);
-    document.body.appendChild(bg);
-    _promptOverlay=bg;
-
-    // 定位：尽量靠近点击位置
-    _positionOverlay(panel,ev);
-
-    // Esc 关闭
+    bg.addEventListener("mousedown",function(e){ if(e.target===bg) _closePromptOverlay(); });
     var escHandler=function(e){ if(e.key==="Escape"){ _closePromptOverlay(); document.removeEventListener("keydown",escHandler); } };
     document.addEventListener("keydown",escHandler);
+    Canvas.dom.root.appendChild(bg);
+    _promptOverlay=bg;
   }
 
   function _closePromptOverlay(){
     if(_promptOverlay){ _promptOverlay.remove(); _promptOverlay=null; }
-  }
-
-  function _positionOverlay(panel,ev){
-    if(!panel) return;
-    var pw=620, ph=panel.offsetHeight||400;
-    var vw=window.innerWidth, vh=window.innerHeight;
-    var x=80, y=80;
-    if(ev&&ev.clientX){
-      x=ev.clientX+20; y=ev.clientY-20;
-    } else {
-      x=Math.round((vw-pw)/2); y=Math.round((vh-400)/2);
-    }
-    if(x+pw>vw-20) x=vw-pw-20;
-    if(y+ph>vh-20) y=vh-ph-20;
-    if(x<10) x=10;
-    if(y<10) y=10;
-    panel.style.left=x+"px";
-    panel.style.top=y+"px";
-  }
-
-  function _buildImagePromptSection(gs){
-    var div=Canvas.h("div",{});
-    // 本次图片使用的提示词（快照，只读）
-    var snapshot=gs.image_prompt_snapshot||"";
-    var origPrompt=gs.prompt_cn||gs.shot_description||"";
-    var displaySnapshot=snapshot||origPrompt;
-    div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label"},"本次图片使用的提示词"));
-    var snapArea=Canvas.h("textarea",{class:"cv-prompt-ov-snapshot",readonly:true,rows:3});
-    snapArea.value=displaySnapshot||"暂无提示词记录";
-    snapArea.onclick=function(ev){ ev.stopPropagation(); if(snapArea.value&&snapArea.value!=="暂无提示词记录"){try{navigator.clipboard&&navigator.clipboard.writeText(snapArea.value);Canvas.toast("已复制","ok",1500);}catch(_){}} };
-    div.appendChild(snapArea);
-
-    // 下次生成提示词（可编辑草稿）
-    div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"下次生成提示词"));
-    var draft=gs.image_prompt_draft||displaySnapshot||"";
-    var editArea=Canvas.h("textarea",{class:"cv-prompt-ov-edit",rows:4,placeholder:"输入下次生成图片的提示词…"});
-    editArea.value=draft;
-    editArea.readOnly=false;
-    editArea.onclick=function(ev){ ev.stopPropagation(); };
-    div.appendChild(editArea);
-
-    if(gs.image_prompt_modified){
-      div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-modified"},"提示词已修改，尚未应用"));
-    }
-
-    // 参考资源
-    div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"参考资源"));
-    var refs=Canvas.h("div",{class:"cv-prompt-ov-refs"});
-    if(gs.source_frame_url) refs.appendChild(Canvas.h("div",{class:"cv-prompt-ov-ref-item"},"原镜头参考帧"));
-    if(gs.active_anchor_url) refs.appendChild(Canvas.h("div",{class:"cv-prompt-ov-ref-item"},"当前锚点图 v"+(_activeAnchorVersion(gs)?_activeAnchorVersion(gs).version:1)));
-    if(!refs.children.length) refs.appendChild(Canvas.h("div",{class:"cv-prompt-ov-ref-empty"},"无参考资源"));
-    div.appendChild(refs);
-
-    // 生成参数
-    var params=gs.image_gen_params||{};
-    var hasParams=params.ratio||params.size||params.provider||params.count;
-    if(hasParams){
-      div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"生成参数"));
-      var paramList=Canvas.h("div",{class:"cv-prompt-ov-params"});
-      if(params.ratio) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"比例："+params.ratio));
-      if(params.size) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"尺寸："+params.size));
-      if(params.provider) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"Provider："+params.provider));
-      if(params.count) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"数量："+params.count));
-      div.appendChild(paramList);
-    }
-
-    // 最终发送内容预览（折叠）
-    var previewToggle=Canvas.h("div",{class:"cv-prompt-ov-preview-toggle",onclick:function(){
-      var p=this.nextElementSibling; p.style.display=p.style.display==="none"?"block":"none";
-    }},"最终发送内容预览 ▶");
-    var previewBody=Canvas.h("div",{class:"cv-prompt-ov-preview-body",style:"display:none"});
-    var previewText=[
-      gs.shot_description||"",
-      gs.prompt_cn||"",
-      editArea.value||"",
-    ].filter(Boolean).join("\n+\n");
-    previewBody.textContent=previewText||"暂无内容";
-    div.appendChild(previewToggle);
-    div.appendChild(previewBody);
-
-    return div;
-  }
-
-  function _buildVideoPromptSection(gs){
-    var div=Canvas.h("div",{});
-    // 本次视频使用的提示词
-    var snapshot=gs.video_prompt_snapshot||"";
-    var origPrompt=gs.video_prompt||gs.video_generation_prompt||gs.prompt_cn||"";
-    var displaySnapshot=snapshot||origPrompt;
-    div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label"},"本次视频使用的提示词"));
-    var snapArea=Canvas.h("textarea",{class:"cv-prompt-ov-snapshot",readonly:true,rows:3});
-    snapArea.value=displaySnapshot||"暂无提示词记录";
-    snapArea.onclick=function(ev){ ev.stopPropagation(); if(snapArea.value&&snapArea.value!=="暂无提示词记录"){try{navigator.clipboard&&navigator.clipboard.writeText(snapArea.value);Canvas.toast("已复制","ok",1500);}catch(_){}} };
-    div.appendChild(snapArea);
-
-    // 下次生成提示词
-    div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"下次生成提示词"));
-    var draft=gs.video_prompt_draft||displaySnapshot||gs.video_prompt||"";
-    var editArea=Canvas.h("textarea",{class:"cv-prompt-ov-edit",rows:4,placeholder:"输入下次生成视频的提示词…"});
-    editArea.value=draft;
-    editArea.readOnly=true;
-    editArea.onclick=function(ev){ ev.stopPropagation(); };
-    div.appendChild(editArea);
-
-    if(gs.video_prompt_modified){
-      div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-modified"},"提示词已修改，尚未应用"));
-    }
-
-    // 负面提示词
-    var negPrompt=gs.video_negative_prompt||gs.negative_prompt||"";
-    if(negPrompt){
-      div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"负面提示词"));
-      var negArea=Canvas.h("textarea",{class:"cv-prompt-ov-snapshot",readonly:true,rows:2});
-      negArea.value=String(negPrompt).slice(0,300);
-      negArea.onclick=function(ev){ ev.stopPropagation(); try{navigator.clipboard&&navigator.clipboard.writeText(negArea.value);Canvas.toast("已复制","ok",1500);}catch(_){} };
-      div.appendChild(negArea);
-    }
-
-    // 参考资源
-    div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"参考资源"));
-    var refs=Canvas.h("div",{class:"cv-prompt-ov-refs"});
-    if(gs.active_anchor_url) refs.appendChild(Canvas.h("div",{class:"cv-prompt-ov-ref-item"},"已确认的分镜图片"));
-    if(gs.thumbnail_url) refs.appendChild(Canvas.h("div",{class:"cv-prompt-ov-ref-item"},"原镜头运动参考"));
-    if(!refs.children.length) refs.appendChild(Canvas.h("div",{class:"cv-prompt-ov-ref-empty"},"无参考资源"));
-    div.appendChild(refs);
-
-    // 生成参数
-    var params=gs.video_gen_params||{};
-    var hasParams=params.ratio||params.duration||params.provider||params.generate_audio!==undefined;
-    if(hasParams){
-      div.appendChild(Canvas.h("div",{class:"cv-prompt-ov-section-label",style:"margin-top:12px"},"生成参数"));
-      var paramList=Canvas.h("div",{class:"cv-prompt-ov-params"});
-      if(params.ratio) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"画幅："+params.ratio));
-      if(params.duration) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"请求时长："+params.duration+"s"));
-      if(gs.duration) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"最终裁切时长："+Number(gs.duration).toFixed(2)+"s"));
-      if(params.generate_audio!==undefined) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"生成音频："+(params.generate_audio?"是":"否")));
-      if(params.provider) paramList.appendChild(Canvas.h("div",{class:"cv-prompt-ov-param"},"Provider："+params.provider));
-      div.appendChild(paramList);
-    }
-
-    // 最终发送内容预览
-    var previewToggle=Canvas.h("div",{class:"cv-prompt-ov-preview-toggle",onclick:function(){
-      var p=this.nextElementSibling; p.style.display=p.style.display==="none"?"block":"none";
-    }},"最终发送内容预览 ▶");
-    var previewBody=Canvas.h("div",{class:"cv-prompt-ov-preview-body",style:"display:none"});
-    var previewText=[
-      gs.active_anchor_url?"已确认分镜图片":"",
-      gs.shot_description||"",
-      gs.prompt_cn||"",
-      editArea.value||"",
-    ].filter(Boolean).join("\n+\n");
-    previewBody.textContent=previewText||"暂无内容";
-    div.appendChild(previewToggle);
-    div.appendChild(previewBody);
-
-    return div;
   }
 
   function _savePromptDraft(wbNode, shotId, type, draft){
@@ -1733,17 +1406,8 @@ Canvas.workbench = (function(){
           gs.video_prompt_draft=draft;
           gs.video_prompt_modified=true;
           gs.video_prompt=draft;
-          // P0-5: 视频提示词修改 → 保留已确认锚点图；仅使旧视频结果及任务/状态失效
-          gs.active_video_asset_id="";
-          gs.active_video_url="";
-          gs.video_versions=[];
-          gs.video_status="";
-          gs.status="";
-          gs.result_ref="";
-          gs.result_url="";
-          gs.job_id="";
-          gs.task_id="";
-          gs.error=null;
+          // 标记视频已过时但不清空已有结果，用户可选择是否重新生成
+          gs.video_status="outdated";
         }
         return gs;
       }

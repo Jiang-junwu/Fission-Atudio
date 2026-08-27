@@ -1912,52 +1912,6 @@ class GeminiMaterialPromptProvider:
         }
 
 
-def generate_material_prompts_batch(shots, material_profile):
-    """为所有需要生成的镜头批量调用 Gemini 生成提示词。
-
-    shots: timeline 中的镜头列表（会被原地修改，写入 generation_prompt/prompt_provider）
-    material_profile: 含 target_material, target_state_labels, source_material
-    返回 warnings 列表
-    """
-    provider = GeminiMaterialPromptProvider()
-    warnings = []
-    target_state_labels = _as_dict(material_profile.get("target_state_labels"))
-    target_material = material_profile.get("target_material", "")
-    source_material = material_profile.get("source_material", "")
-
-    # 收集需要生成的唯一镜头
-    to_generate = []
-    for shot in shots:
-        if shot.get("operation") == "replace_material" and not shot.get("needs_confirmation"):
-            to_generate.append(shot)
-
-    if not to_generate:
-        return warnings
-
-    for shot in to_generate:
-        source_state = shot.get("source_state", "raw")
-        target_state = shot.get("target_state", "raw")
-        shot_info = {
-            "source_material": shot.get("source_material", source_material),
-            "source_state": source_state,
-            "target_material": target_material,
-            "target_state": target_state,
-            "target_state_label": target_state_labels.get(target_state, target_material),
-            "action": shot.get("material_action", ""),
-            "description": shot.get("description", ""),
-            "duration_seconds": shot.get("duration_seconds", 0),
-        }
-        result = provider.generate_prompt(shot_info)
-        shot["generation_prompt"] = result.get("generation_prompt", "")
-        shot["negative_generation_prompt"] = result.get("negative_prompt", "")
-        shot["prompt_provider"] = result.get("prompt_provider", "fallback")
-        if result.get("prompt_provider") != "gemini":
-            warnings.append(
-                f"镜头{shot.get('shot_id')} 提示词由 fallback 生成（非 Gemini）：{result.get('message', '')}"
-            )
-    return warnings
-
-
 def enrich_material_plan_prompts(plan):
     """对已构建的 plan 中的唯一镜头签名调用 Gemini 一次，复用到所有 variants。
 
@@ -2107,73 +2061,6 @@ _STATE_REFERENCE_META = {
         "forbid": "无源原料颗粒残留，无杂质悬浮",
     },
 }
-
-
-def generate_state_reference_prompt(state, source_material, target_material, target_state_label,
-                                    user_requirements="", timeout=30):
-    """用 Gemini 为指定状态（powder/liquid）生成参考图生图提示词。
-
-    返回 {status, prompt_provider, generation_prompt, negative_prompt, message}。
-    Gemini 不可用或调用失败时使用确定性 fallback（prompt_provider=fallback），
-    不伪造 Gemini 成功。
-    """
-    state = str(state or "").lower().strip()
-    if state == "powder":
-        return generate_powder_reference_prompt(source_material, target_material, target_state_label,
-                                                user_requirements, timeout=timeout)
-    meta = _STATE_REFERENCE_META.get(state)
-    if not meta:
-        return _state_fallback_prompt(state, source_material, target_material, target_state_label,
-                                      user_requirements, f"不支持的状态：{state}")
-    provider = GeminiMaterialPromptProvider()
-    if not provider.status()["available"]:
-        return _state_fallback_prompt(state, source_material, target_material, target_state_label,
-                                       user_requirements, "Gemini 不可用")
-    user_prompt = f"""你是一名产品摄影和 AI 图片生成提示词工程师。请为以下参考图生图任务生成一段中文生图提示词。
-
-## 任务
-为原料替换项目生成一张{meta["label"]}参考图。
-
-## 原料信息
-- 源原料：{source_material}
-- 目标原料：{target_material}
-- 目标状态：{target_state_label}（{meta["label"]}）
-- 用户额外要求：{user_requirements or '无'}
-
-## 要求
-- 参考图用于锁定目标原料{meta["label"]}的外观（颜色、形状、质感）
-- 白色或浅色背景，柔和自然光，特写镜头
-- {meta["appearance"]}
-- {meta["forbid"]}
-
-## 输出格式
-只输出一个合法 JSON 对象：
-{{
-  "generation_prompt": "完整的中文生图提示词",
-  "negative_prompt": "需要避免的元素"
-}}
-"""
-    try:
-        content = provider._call_chat(user_prompt, timeout=timeout)
-        try:
-            parsed = provider._parse_json_content(content)
-        except (json.JSONDecodeError, ValueError):
-            repair_instruction = (
-                "把下面内容修复为一个合法 JSON 对象。不得新增事实，不得删减已有字段，"
-                "只输出纯 JSON，不要代码块或说明。\n\n" + content
-            )
-            repaired_content = provider._call_chat(repair_instruction, timeout=timeout)
-            parsed = provider._parse_json_content(repaired_content)
-        return {
-            "status": "ok",
-            "prompt_provider": "gemini",
-            "generation_prompt": str(parsed.get("generation_prompt", "")).strip(),
-            "negative_prompt": str(parsed.get("negative_prompt", "")).strip(),
-            "message": "",
-        }
-    except Exception as error:
-        return _state_fallback_prompt(state, source_material, target_material, target_state_label,
-                                      user_requirements, _safe_error_message(error, provider.api_key))
 
 
 def _state_fallback_prompt(state, source_material, target_material, target_state_label,
