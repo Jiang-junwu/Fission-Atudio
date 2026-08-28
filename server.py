@@ -5336,6 +5336,28 @@ async def submit_workflow_input(
         return {"status": "error", "message": str(error)}
 
 
+@app.delete("/api/workflows/runs/{run_id}/inputs/{input_id}")
+async def delete_workflow_input(run_id: str, input_id: str, request: Request):
+    try:
+        with WORKFLOW_RUN_LOCK:
+            doc = _load_workflow_run(run_id)
+            if doc is None:
+                return {"status": "not_found", "message": "运行不存在"}
+            if doc.get("owner_id") != _current_user_id(request):
+                return {"status": "forbidden", "message": "无权操作此运行"}
+            inputs = doc.get("inputs") or []
+            new_inputs = [inp for inp in inputs if inp.get("input_id") != input_id]
+            if len(new_inputs) == len(inputs):
+                return {"status": "not_found", "message": "输入素材不存在"}
+            doc["inputs"] = new_inputs
+            doc["updated_at"] = int(time.time())
+            _save_workflow_run(run_id, doc)
+        return {"status": "ok"}
+    except Exception as error:
+        return {"status": "error", "message": str(error)}
+
+
+
 # ============================================================
 # 工作流详情与版本（{workflow_id} 路由放在 runs 之后避免路径冲突）
 # ============================================================
