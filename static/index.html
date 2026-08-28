@@ -315,6 +315,8 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 @media(max-width:520px){.wf-grid{grid-template-columns:1fr}}
 .wf-card{background:#fff;border:1px solid var(--line);border-radius:11px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s;display:flex;flex-direction:column;min-height:360px;height:100%}
 .wf-card:hover{border-color:#c5c0e0;transform:translateY(-1px)}
+.pm-template-card{min-height:auto!important;height:250px!important;max-height:270px!important}
+.pm-template-card .wf-preview{height:60px!important;min-height:60px!important;flex:0 0 60px!important}
 .wf-header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:12px 14px;min-height:52px;box-sizing:border-box;background:#fff;border-bottom:1px solid #f0f0f4}
 .wf-title{font-size:16px;font-weight:600;color:#111827;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:1;min-width:0}
 .wf-preview{width:100%;flex:0 0 110px;height:110px;min-height:110px;aspect-ratio:auto;background:var(--soft);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
@@ -1955,6 +1957,25 @@ async function pmRenderRunDetail(rid,silent){
       // === 构建卡片内容，分开写，不用长三元 ===
       var cardContent='';
 
+      // 先读取该步骤的输入数据（必须在标题渲染前完成）
+      var textInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind==='text'; });
+      var savedText='';
+      var savedRatio='9:16';
+      var savedDuration='5';
+      var textSaved=false;
+      if(textInputs.length){
+        var latestTextInput=textInputs[textInputs.length-1];
+        savedText=latestTextInput.text||'';
+        savedRatio=latestTextInput.ratio||'9:16';
+        savedDuration=String(latestTextInput.duration||'5');
+        textSaved=Boolean(savedText.trim());
+      }
+      // HTML 转义
+      function _esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+      var savedTextEsc = _esc(savedText);
+
+      var matchedInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind!=='text'; });
+
       // 1. 标题和状态
       var displayStatus = sl;
       var displayColor = sc;
@@ -1965,14 +1986,13 @@ async function pmRenderRunDetail(rid,silent){
       }
       cardContent+='<div style="display:flex;justify-content:space-between;align-items:center">'+
         '<strong style="font-size:13px">'+(i+1)+'. '+s.label+'</strong>'+
-        '<span style="font-size:11px;color:'+displayColor+'">'+displayStatus+'</span>'+
+        '<span style="font-size:11px;color:'+displayColor+'" id="pmStatus_'+s.step_id+'">'+displayStatus+'</span>'+
       '</div>';
 
       // 2. 描述
       if(s.description){ cardContent+='<div style="font-size:11px;color:var(--muted);margin-top:4px">'+s.description+'</div>'; }
 
       // 3. 已上传的输入素材（图片）
-      var matchedInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind!=='text'; });
       if(matchedInputs.length){
         matchedInputs.forEach(function(inp){
           var preview='';
@@ -1987,48 +2007,40 @@ async function pmRenderRunDetail(rid,silent){
         });
       }
 
-      // 4. 读取已保存的提示词（只用于填充 textarea，不重复展示）
-      var textInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind==='text'; });
-      var savedText='';
-      var savedRatio='9:16';
-      var savedDuration='5';
-      var textSaved=false;
-      if(textInputs.length){
-        savedText=textInputs[0].text||'';
-        savedRatio=textInputs[0].ratio||'9:16';
-        savedDuration=String(textInputs[0].duration||'5');
-        textSaved=true;
+      // 4. 提示词编辑区（text_input 始终显示，不受 completed 状态控制）
+      var isRunning = (run.status==='running');
+      if(s.node_type==='text_input'){
+        var textDisabled = isRunning ? ' disabled' : '';
+        var textReadOnly = isRunning ? ' readonly' : '';
+        var saveBtnLabel = textSaved ? '保存修改' : '保存提示词';
+        cardContent+='<div style="margin-top:8px">'+
+          '<textarea id="pmText_'+s.step_id+'" placeholder="输入分镜/画面提示词" style="width:100%;min-height:180px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical"'+textReadOnly+' oninput="var st=document.getElementById(\'pmStatus_'+s.step_id+'\');if(st){st.textContent=\'有未保存修改\';st.style.color=\'#f0c674\';}">'+savedTextEsc+'</textarea>'+
+          '<div style="display:flex;gap:8px;margin-top:6px;align-items:center">'+
+            '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">尺寸</label>'+
+              '<select id="pmRatio_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px"'+textDisabled+'>'+
+                '<option value="9:16"'+(savedRatio==='9:16'?' selected':'')+'>9:16 竖屏</option>'+
+                '<option value="16:9"'+(savedRatio==='16:9'?' selected':'')+'>16:9 横屏</option>'+
+                '<option value="1:1"'+(savedRatio==='1:1'?' selected':'')+'>1:1 方形</option>'+
+              '</select></div>'+
+            '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">时长</label>'+
+              '<select id="pmDuration_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px"'+textDisabled+'>'+
+                '<option value="5"'+(savedDuration==='5'?' selected':'')+'>5秒</option>'+
+                '<option value="10"'+(savedDuration==='10'?' selected':'')+'>10秒</option>'+
+                '<option value="15"'+(savedDuration==='15'?' selected':'')+'>15秒</option>'+
+              '</select></div>'+
+          '</div>'+
+          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px"'+textDisabled+' onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value,document.getElementById(\'pmRatio_'+s.step_id+'\')?document.getElementById(\'pmRatio_'+s.step_id+'\').value:\'9:16\',document.getElementById(\'pmDuration_'+s.step_id+'\')?document.getElementById(\'pmDuration_'+s.step_id+'\').value:\'5\')">'+saveBtnLabel+'</button>'+
+        '</div>';
       }
 
-      // 5. 上传/输入区
-      if(s.status!=='completed' && s.status!=='running'){
-        if(s.node_type==='image_ref'){
-          cardContent+='<div style="margin-top:8px">'+
-            '<input type="file" accept="image/*" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\',this.files[0])">'+
-            '<div id="pmLocalPreview_'+s.step_id+'" style="display:none;margin-top:6px"></div>'+
-            '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">选择产品图片</button>'+
-          '</div>';
-        }
-        if(s.node_type==='text_input'){
-          cardContent+='<div style="margin-top:8px">'+
-            '<textarea id="pmText_'+s.step_id+'" placeholder="输入分镜/画面提示词" style="width:100%;min-height:180px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical">'+savedText+'</textarea>'+
-            '<div style="display:flex;gap:8px;margin-top:6px;align-items:center">'+
-              '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">尺寸</label>'+
-                '<select id="pmRatio_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px">'+
-                  '<option value="9:16"'+(savedRatio==='9:16'?' selected':'')+'>9:16 竖屏</option>'+
-                  '<option value="16:9"'+(savedRatio==='16:9'?' selected':'')+'>16:9 横屏</option>'+
-                  '<option value="1:1"'+(savedRatio==='1:1'?' selected':'')+'>1:1 方形</option>'+
-                '</select></div>'+
-              '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">时长</label>'+
-                '<select id="pmDuration_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px">'+
-                  '<option value="5"'+(savedDuration==='5'?' selected':'')+'>5秒</option>'+
-                  '<option value="10"'+(savedDuration==='10'?' selected':'')+'>10秒</option>'+
-                  '<option value="15"'+(savedDuration==='15'?' selected':'')+'>15秒</option>'+
-                '</select></div>'+
-            '</div>'+
-            '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px" onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value,document.getElementById(\'pmRatio_'+s.step_id+'\')?document.getElementById(\'pmRatio_'+s.step_id+'\').value:\'9:16\',document.getElementById(\'pmDuration_'+s.step_id+'\')?document.getElementById(\'pmDuration_'+s.step_id+'\').value:\'5\')">保存提示词</button>'+
-          '</div>';
-        }
+      // 4b. 图片上传区（image_ref 始终显示，不受 completed 状态控制）
+      if(s.node_type==='image_ref'){
+        var imgDisabled = isRunning ? ' disabled' : '';
+        cardContent+='<div style="margin-top:8px">'+
+          '<input type="file" accept="image/*" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\',this.files[0])"'+imgDisabled+'>'+
+          '<div id="pmLocalPreview_'+s.step_id+'" style="display:none;margin-top:6px"></div>'+
+          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px"'+imgDisabled+' onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">'+(matchedInputs.length?'重新选择':'选择产品图片')+'</button>'+
+        '</div>';
       }
 
       // 6. 结果：只有视频才显示预览和下载，图片已在输入区显示
@@ -2062,7 +2074,8 @@ async function pmRenderRunDetail(rid,silent){
       }
       // 执行/生成按钮
       if(showExecBtn){
-        cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:12px;padding:6px 14px;border-color:#7ee3b8;color:#7ee3b8" onclick="pmExecuteStep(\''+rid+'\',\''+s.step_id+'\')">'+btnLabel+'</button></div>';
+        var execFn = isFreeCreate ? 'pmFreeGenerate' : 'pmExecuteStep';
+        cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:12px;padding:6px 14px;border-color:#7ee3b8;color:#7ee3b8" onclick="'+execFn+'(\''+rid+'\',\''+s.step_id+'\')">'+btnLabel+'</button></div>';
       }
       // 再次生成（已完成时）
       if(s.node_type==='free_generate' && s.status==='completed' && s.result && s.result.url){

@@ -4259,6 +4259,7 @@ def _workflow_run_summary(run_id, doc):
         "created_at": doc.get("created_at", 0),
         "updated_at": doc.get("updated_at", 0),
         "current_stage": current_stage,
+        "step_states": doc.get("step_states") or [],
     }
 
 
@@ -5201,8 +5202,15 @@ async def list_workflow_runs(request: Request):
                 try:
                     with path.open("r", encoding="utf-8") as handle:
                         doc = json.load(handle)
-                    if doc.get("owner_id") == owner_id:
-                        runs.append(_workflow_run_summary(path.stem, doc))
+                    if doc.get("owner_id") != owner_id:
+                        continue
+                    if doc.get("status") == "running":
+                        any_running = any(s.get("status") == "running" for s in doc.get("step_states") or [])
+                        if not any_running:
+                            doc["status"] = "created"
+                            doc["updated_at"] = int(time.time())
+                            _save_workflow_run(path.stem, doc)
+                    runs.append(_workflow_run_summary(path.stem, doc))
                 except Exception:
                     continue
         runs.sort(key=lambda item: item.get("created_at", 0), reverse=True)
@@ -5445,6 +5453,13 @@ async def submit_workflow_input(
                     break
             # 解锁下游
             _update_run_status_after_step(doc)
+            # 所有输入步骤完成时，确保 free_generate 解锁为 ready
+            _input_steps = [s for s in doc.get("step_states") or [] if s.get("node_type") in ("image_ref", "text_input", "video_source")]
+            if _input_steps and all(s.get("status") == "completed" for s in _input_steps):
+                for s in doc.get("step_states") or []:
+                    if s.get("node_type") == "free_generate" and s.get("status") == "pending":
+                        s["status"] = "ready"
+                        break
             doc["updated_at"] = int(time.time())
             _save_workflow_run(run_id, doc)
         return {"status": "ok", "input": input_entry}
@@ -5490,6 +5505,184 @@ async def delete_workflow_input(run_id: str, input_id: str, request: Request):
             doc["updated_at"] = int(time.time())
             _save_workflow_run(run_id, doc)
         return {"status": "ok"}
+    except Exception as error:
+        return {"status": "error", "message": str(error)}
+
+
+
+@app.post("/api/workflows/runs/{run_id}/free-generate")
+async def free_generate_video(run_id: str, request: Request):
+    ""\"自由创作：校验图片+提示词后启动 PicoSpark 后台生成。"""
+    try:
+        with WORKFLOW_RUN_LOCK:
+            doc = _load_workflow_run(run_id)
+            if doc is None:
+                return {"status": "not_found", "message": "运行不存在"}
+            if doc.get("owner_id") != _current_user_id(request):
+                return {"status": "forbidden", "message": "无权操作此运行"}
+            step_states = doc.get("step_states") or []
+            snapshot = doc.get("workflow_snapshot") or {}
+            edges = snapshot.get("edges") or []
+            free_step = None
+            for s in step_states:
+                if s.get("node_type") == "free_generate":
+                    free_step = s
+                    break
+            if free_step is None:
+                return {"status": "error", "message": "未找到生成视频步骤"}
+            free_step_id = free_step.get("step_id", "")
+            image_step_id = ""
+            text_step_id = ""
+            for e in edges:
+                if e.get("kind") != "data":
+                    continue
+                if e.get("target") != free_step_id:
+                    continue
+                src_id = e.get("source", "")
+                handle = e.get("targetHandle") or ""
+                if handle == "image":
+                    image_step_id = src_id
+                elif handle == "text":
+                    text_step_id = src_id
+            inputs = doc.get("inputs") or []
+            image_input = None
+            text_input = None
+            for inp in inputs:
+                if inp.get("step_id") == image_step_id and inp.get("kind") == "image":
+                    image_input = inp
+                if inp.get("step_id") == text_step_id and inp.get("kind") == "text":
+                    text_input = inp
+            if not image_input:
+                return {"status": "error", "message": "请先上传产品图片"}
+            if not text_input:
+                return {"status": "error", "message": "请先填写并保存提示词"}
+            now = int(time.time())
+            doc["status"] = "running"
+            doc["updated_at"] = now
+            free_step["status"] = "running"
+            free_step["started_at"] = now
+            free_step["error"] = None
+            _save_workflow_run(run_id, doc)
+            prompt_text = text_input.get("text", "")
+            gen_duration = text_input.get("duration", 5)
+            if not isinstance(gen_duration, (int, float)):
+                gen_duration = 5
+            ref_image_path = ""
+            img_asset_id = image_input.get("asset_id", "")
+            if img_asset_id:
+                resolved = _resolve_canvas_image_token(f"/asset:{img_asset_id}")
+                if resolved:
+                    ref_image_path = str(resolved)
+
+        def _bg_free_generate(rid, sid, prompt, ref_img, dur):
+            try:
+                from modules.providers import PicoSparkVideoProvider
+                provider = PicoSparkVideoProvider()
+                pstatus = provider.status()
+                if not pstatus["available"]:
+                    with WORKFLOW_RUN_LOCK:
+                        d2 = _load_workflow_run(rid)
+                        if d2:
+                            for s2 in d2.get("step_states") or []:
+                                if s2.get("step_id") == sid:
+                                    s2["status"] = "failed"
+                                    s2["error"] = "PicoSpark 视频不可用：" + pstatus.get("reason", "")
+                                    break
+                            d2["status"] = "failed"
+                            d2["updated_at"] = int(time.time())
+                            _save_workflow_run(rid, d2)
+                    return
+                submit_result = provider.submit(prompt, reference_image_path=ref_img or None, duration=int(dur))
+                if submit_result.get("status") != "ok":
+                    with WORKFLOW_RUN_LOCK:
+                        d2 = _load_workflow_run(rid)
+                        if d2:
+                            for s2 in d2.get("step_states") or []:
+                                if s2.get("step_id") == sid:
+                                    s2["status"] = "failed"
+                                    s2["error"] = submit_result.get("error", "提交失败")
+                                    break
+                            d2["status"] = "failed"
+                            d2["updated_at"] = int(time.time())
+                            _save_workflow_run(rid, d2)
+                    return
+                task_id = submit_result.get("taskId", "")
+                for _ in range(120):
+                    time.sleep(5)
+                    try:
+                        pr = provider.poll(task_id)
+                        if pr.get("status") == "completed":
+                            vurl = pr.get("video_url", "")
+                            aid = uuid.uuid4().hex
+                            sd = CANVAS_ASSET_DIR / "videos"
+                            sd.mkdir(parents=True, exist_ok=True)
+                            sp = sd / f"{aid}.mp4"
+                            provider.download(vurl, str(sp))
+                            rel = sp.relative_to(OUTPUT_DIR.resolve())
+                            lurl = "/output/" + "/".join(rel.parts)
+                            with WORKFLOW_RUN_LOCK:
+                                d2 = _load_workflow_run(rid)
+                                if d2:
+                                    for s2 in d2.get("step_states") or []:
+                                        if s2.get("step_id") == sid:
+                                            s2["status"] = "completed"
+                                            s2["completed_at"] = int(time.time())
+                                            s2["result"] = _wf_asset_ref(aid, "video", "自由生成视频", lurl)
+                                            s2["error"] = None
+                                            break
+                                    _wf_register_asset(d2, sid, aid, "video", "generated_video", "自由生成视频", lurl, provenance_key=f"free_gen:{aid}")
+                                    _update_run_status_after_step(d2)
+                                    d2["updated_at"] = int(time.time())
+                                    _save_workflow_run(rid, d2)
+                            return
+                        elif pr.get("status") == "failed":
+                            with WORKFLOW_RUN_LOCK:
+                                d2 = _load_workflow_run(rid)
+                                if d2:
+                                    for s2 in d2.get("step_states") or []:
+                                        if s2.get("step_id") == sid:
+                                            s2["status"] = "failed"
+                                            s2["error"] = pr.get("error", "生成失败")
+                                            break
+                                    d2["status"] = "failed"
+                                    d2["updated_at"] = int(time.time())
+                                    _save_workflow_run(rid, d2)
+                            return
+                    except Exception:
+                        pass
+                with WORKFLOW_RUN_LOCK:
+                    d2 = _load_workflow_run(rid)
+                    if d2:
+                        for s2 in d2.get("step_states") or []:
+                            if s2.get("step_id") == sid:
+                                s2["status"] = "failed"
+                                s2["error"] = "轮询超时"
+                                break
+                        d2["status"] = "failed"
+                        d2["updated_at"] = int(time.time())
+                        _save_workflow_run(rid, d2)
+            except Exception as e:
+                with WORKFLOW_RUN_LOCK:
+                    d2 = _load_workflow_run(rid)
+                    if d2:
+                        for s2 in d2.get("step_states") or []:
+                            if s2.get("step_id") == sid:
+                                s2["status"] = "failed"
+                                s2["error"] = f"生成异常：{e}"
+                                break
+                        d2["status"] = "failed"
+                        d2["updated_at"] = int(time.time())
+                        _save_workflow_run(rid, d2)
+
+        thread = threading.Thread(
+            target=_bg_free_generate,
+            args=(run_id, free_step_id, prompt_text, ref_image_path, gen_duration),
+            daemon=True, name=f"free-gen-{run_id}",
+        )
+        thread.start()
+        return {"status": "ok", "run": _workflow_run_summary(run_id, doc)}
+    except ValueError as ve:
+        return {"status": "error", "message": str(ve)}
     except Exception as error:
         return {"status": "error", "message": str(error)}
 
