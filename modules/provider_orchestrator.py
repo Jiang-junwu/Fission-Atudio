@@ -28,6 +28,11 @@ import threading
 import time
 import uuid
 
+# Provider 注册表初始化
+_REGISTRY_LOCK = threading.RLock()
+_PROVIDER_REGISTRY = {}
+_PROVIDER_INSTANCES = {}
+
 # ============================================================
 # 统一幂等键
 # ============================================================

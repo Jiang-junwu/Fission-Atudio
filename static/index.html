@@ -2205,10 +2205,29 @@ async function pmStartRun(rid){
 async function pmFreeGenerate(rid,stepId){
   toast('正在提交生成任务…');
   try{
-    var r=await fetch('/api/workflows/runs/'+rid+'/free-generate',{method:'POST'}).then(r=>r.json());
-    if(r&&r.status==='ok'){ toast('生成任务已提交','ok'); pmRenderRunDetail(rid); pmShowRunDetail(rid); }
-    else { toast((r&&r.message)||'生成失败','error',5000); pmRenderRunDetail(rid); }
-  }catch(e){ toast('生成异常：'+e.message,'error'); pmRenderRunDetail(rid); }
+    var resp=await fetch('/api/workflows/runs/'+rid+'/free-generate',{method:'POST'});
+    var r=await resp.json().catch(function(){return {status:'error',message:'响应解析失败'};});
+    if(resp.ok && r && r.status==='ok'){
+      toast('生成任务已提交','ok');
+      pmRenderRunDetail(rid);
+      pmShowRunDetail(rid);
+    } else if(resp.status===404){
+      toast('生成接口不存在(404)，前后端版本不一致，请重启软件','error',5000);
+      pmRenderRunDetail(rid);
+    } else if(resp.status===401||resp.status===403){
+      toast('登录状态失效或无权操作，请重新登录','error',5000);
+      pmRenderRunDetail(rid);
+    } else if(r && r.message){
+      toast(r.message,'error',5000);
+      pmRenderRunDetail(rid);
+    } else {
+      toast('HTTP '+resp.status+'：未知错误','error',5000);
+      pmRenderRunDetail(rid);
+    }
+  }catch(e){
+    toast('网络异常：'+e.message,'error',5000);
+    pmRenderRunDetail(rid);
+  }
 }
 
 async function pmExecuteStep(rid,stepId){
