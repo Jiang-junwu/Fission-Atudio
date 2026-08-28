@@ -323,22 +323,31 @@ Canvas.view = (function(){
     var wbNode=node; // 配音工作台自身就是 wbNode
     var genShots=d.generationShots||[];
 
-    // 成片预览
+    // 成片预览：优先读自身 masterUrl，其次从上游剪辑工作台读取
+    var awMasterUrl = d.masterUrl || "";
+    if(!awMasterUrl){
+      var s=Canvas.store.state;
+      var upEdge=s.edges.find(function(e){ return e.target===node.id && e.targetHandle==="master"; });
+      if(upEdge){
+        var upNode=s.nodes.find(function(n){ return n.id===upEdge.source; });
+        if(upNode && upNode.data && upNode.data.masterUrl) awMasterUrl=upNode.data.masterUrl;
+      }
+    }
+    var awRenderSt = d.renderStatus || (awMasterUrl ? "ok" : "idle");
     var preview=Canvas.h("div",{class:"cv-wb-preview",style:"margin-bottom:8px"});
-    if(d.masterUrl){
-      preview.appendChild(Canvas.h("video",{src:d.masterUrl,controls:true,preload:"metadata",style:"width:100%;max-height:200px;border-radius:8px;background:#000"}));
-    } else if(d.renderStatus==="running"){
+    if(awMasterUrl){
+      preview.appendChild(Canvas.h("video",{src:awMasterUrl,controls:true,preload:"metadata",style:"width:100%;max-height:200px;border-radius:8px;background:#000"}));
+    } else if(awRenderSt==="running"){
       preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"渲染中…"));
     } else {
-      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"成片预览 — 渲染后显示"));
+      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"点击下方「合成并导出」生成成片"));
     }
     box.appendChild(preview);
 
     // 渲染状态
-    var renderSt=d.renderStatus||"idle";
-    var stColor=renderSt==="ok"?"#7ee3b8":(renderSt==="running"?"#7ee3b8":(renderSt==="failed"?"#ff6b6b":"#a0a3c8"));
-    var stText={idle:"待渲染",running:"渲染中…",ok:"✅ 渲染成功",failed:"❌ 渲染失败"}[renderSt]||renderSt;
-    box.appendChild(Canvas.h("div",{class:"cv-wb-meta",style:"color:"+stColor},"渲染："+stText+(d.renderError?(" · "+String(d.renderError).slice(0,60)):"")));
+    var stColor=awRenderSt==="ok"?"#7ee3b8":(awRenderSt==="running"?"#7ee3b8":(awRenderSt==="failed"?"#ff6b6b":"#a0a3c8"));
+    var stText={idle:"待合成",running:"合成中…",ok:"✅ 已生成",failed:"❌ 合成失败"}[awRenderSt]||awRenderSt;
+    box.appendChild(Canvas.h("div",{class:"cv-wb-meta",style:"color:"+stColor},"状态："+stText+(d.renderError?(" · "+String(d.renderError).slice(0,60)):"")));
 
     // 音频模式
     var audioRow=Canvas.h("div",{class:"cv-wb-param-row"});
@@ -404,14 +413,48 @@ Canvas.view = (function(){
     paramRow.appendChild(failSel);
     box.appendChild(paramRow);
 
-    // 保存视频按钮
+    // 按钮区：合成导出 + 保存视频
     var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
+    var renderBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){
+      // 找上游剪辑工作台，调用其合成导出
+      var s=Canvas.store.state;
+      var upEdge=s.edges.find(function(e){ return e.target===node.id && e.targetHandle==="master"; });
+      if(upEdge){
+        var upNode=s.nodes.find(function(n){ return n.id===upEdge.source; });
+        if(upNode && upNode.type==="editing_workbench"){
+          Canvas.store.updateNode(node.id,{renderStatus:"running",renderError:null});
+          Canvas.actions.runWorkbenchRender(upNode).then(function(r){
+            if(r && r.ok){
+              // 渲染完成，同步 masterUrl 到配音工作台
+              var freshUp=s.nodes.find(function(n){ return n.id===upNode.id; });
+              if(freshUp && freshUp.data && freshUp.data.masterUrl){
+                Canvas.store.updateNode(node.id,{masterUrl:freshUp.data.masterUrl,renderStatus:"ok",renderError:null});
+              }
+              Canvas.view.render();
+            } else {
+              Canvas.store.updateNode(node.id,{renderStatus:"failed",renderError:(r&&r.reason)||"合成失败"});
+              Canvas.view.render();
+            }
+          });
+          return;
+        }
+      }
+      Canvas.toast("请先连接剪辑工作台","warn");
+    }},"合成并导出");
     var saveBtn=Canvas.h("button",{class:"cv-tb-btn",style:"border-color:#7ee3b8;color:#7ee3b8",onclick:function(){
-      if(d.masterUrl){
-        var a=document.createElement("a"); a.href=d.masterUrl; a.download=(d.title||"成片")+".mp4"; a.click();
+      var _url = d.masterUrl || "";
+      if(!_url){
+        var s2=Canvas.store.state;
+        var upEdge2=s2.edges.find(function(e){ return e.target===node.id && e.targetHandle==="master"; });
+        if(upEdge2){ var upN=s2.nodes.find(function(n){ return n.id===upEdge2.source; }); if(upN&&upN.data&&upN.data.masterUrl) _url=upN.data.masterUrl; }
+      }
+      if(_url){
+        var a=document.createElement("a"); a.href=_url; a.download=(d.title||"成片")+".mp4"; a.click();
       } else { Canvas.toast("尚未生成成片","warn"); }
     }},"保存视频");
-    if(!d.masterUrl){ saveBtn.disabled=true; saveBtn.title="剪辑工作台生成成片后可保存"; }
+    if(!awMasterUrl){ saveBtn.disabled=true; saveBtn.title="合成成片后可保存"; }
+    if(awRenderSt==="running"){ renderBtn.disabled=true; }
+    btnRow.appendChild(renderBtn);
     btnRow.appendChild(saveBtn);
     box.appendChild(btnRow);
   }

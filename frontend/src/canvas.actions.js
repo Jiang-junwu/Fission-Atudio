@@ -1231,14 +1231,29 @@ Canvas.actions = (function(){
     }catch(e){ Canvas.store.updateNode(node.id,{renderStatus:"failed",renderError:e.message}); Canvas.toast("渲染异常："+e.message,"error"); return {ok:false,reason:e.message}; }
   }
 
-  // 渲染成功后更新工作台成片预览（不再创建 result 节点）
+  // 渲染成功后更新工作台成片预览，并同步到连接的配音工作台
   function _upsertWorkbenchOutputNode(wbNode,result){
     Canvas.store.updateNode(wbNode.id,{
       masterUrl:result.master_url||"",
       masterToken:result.master||"",
       renderStatus:"ok",
     });
-    Canvas.toast("成片已生成，可在工作台下载","ok");
+    // 同步到连接的 audio_workbench
+    var s=Canvas.store.state;
+    s.edges.forEach(function(e){
+      if(e.source===wbNode.id && e.sourceHandle==="master" && e.targetHandle==="master"){
+        var awNode=s.nodes.find(function(n){ return n.id===e.target && n.type==="audio_workbench"; });
+        if(awNode){
+          Canvas.store.updateNode(awNode.id,{
+            masterUrl:result.master_url||"",
+            masterToken:result.master||"",
+            renderStatus:"ok",
+          });
+        }
+      }
+    });
+    Canvas.toast("成片已生成，可在配音工作台保存","ok");
+    Canvas.view&&Canvas.view.render&&Canvas.view.render();
   }
 
   // 服务重启后恢复  }
