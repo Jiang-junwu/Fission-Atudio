@@ -5238,6 +5238,8 @@ async def get_workflow_run(run_id: str, request: Request):
                         s["error"] = None
                         break
                 doc["status"] = "created"
+                doc["updated_at"] = int(time.time())
+                _save_workflow_run(run_id, doc)
         input_node_types = {"image_ref", "text_input", "video_ref", "video_source"}
         output_assets = []
         for s in doc.get("step_states") or []:
