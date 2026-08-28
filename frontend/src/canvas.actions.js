@@ -1821,7 +1821,7 @@ Canvas.actions = (function(){
       subtitleMode:"preserve_original",
       edl:Canvas.actions.createDefaultEdl(),
     });
-    Canvas.store.addEdge(stratNode.id, "plan", awNode.id, "plan");
+    Canvas.store.addEdge(wbNode.id, "master", awNode.id, "master");
 
     // 连接 strategy.plan → workbench.plan
     Canvas.store.addEdge(stratNode.id, "plan", wbNode.id, "plan");

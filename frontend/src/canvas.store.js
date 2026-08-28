@@ -183,7 +183,9 @@ Canvas.store = (function(){
         });
         state.edges.push({
           id: "e_" + Date.now() + "_" + Math.random().toString(36).slice(2,8),
-          source: n.id, sourceHandle: "plan", target: _awId, targetHandle: "plan",
+          source: _hasWb ? (state.edges.find(function(e){ return e.source===n.id && e.sourceHandle==="plan" && state.nodes.some(function(t){ return t.id===e.target && t.type==="editing_workbench"; }); })||{}).target || n.id : n.id,
+          sourceHandle: _hasWb ? "master" : "plan",
+          target: _awId, targetHandle: _hasWb ? "master" : "plan",
           kind: Canvas.EDGE_KIND ? Canvas.EDGE_KIND.DATA : "data",
         });
         if(_hasWb){

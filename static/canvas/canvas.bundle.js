@@ -99,8 +99,8 @@ Canvas.NODE_TYPES = {
   },
   audio_workbench: {
     icon:"🔊", label:"配音工作台", color:"#6a4a8a",
-    inputs:[{id:"plan", label:"计划"}], outputs:[],
-    desc:"音轨/字幕/参数/批量执行",
+    inputs:[{id:"master", label:"成片"}], outputs:[],
+    desc:"保存成片视频，后期增加配音和字幕",
     automation: {in:true, out:true},
   },
 };
@@ -119,7 +119,7 @@ Canvas.PORT_SEM = {
   strategy:{storyboard:"storyboard", image:"image", plan:"plan"},
   confirm:{plan:"plan", raw:"image", powder:"image", liquid:"image"},
   task:{plan:"plan", task:"task"},
-  audio_workbench:{plan:"plan"},
+  audio_workbench:{master:"master"},
   shot:{plan:"plan", shot:"shot"},
   compose:{shot:"shot", master:"master"},
   editing_workbench:{video:"video", storyboard:"storyboard", shot:"shot", image:"image", plan:"plan", master:"master"},
@@ -175,11 +175,11 @@ Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
   }
   // 剪辑工作台成片 → 再拆解
   if(srcSem==="master" && srcNode.type==="editing_workbench" && tgtSem==="video" && tgtNode.type==="analyze") return {ok:true};
-  // 配音工作台：策略计划 → audio_workbench.plan
+  // 配音工作台：剪辑工作台成片 → audio_workbench.master
   if(tgtNode.type==="audio_workbench"){
-    if(srcSem==="plan" && tgtSem==="plan" && (srcNode.type==="strategy" || srcNode.type==="confirm")) return {ok:true};
+    if(srcSem==="master" && tgtSem==="master" && srcNode.type==="editing_workbench") return {ok:true};
   }
-  return {ok:false, reason:"该连线不被允许（可用：视频→拆解、拆解→策略、产品图→需产品图策略、产品图→确认状态端口、策略→确认/任务/镜头/工作台、计划→镜头、镜头→合成/工作台、合成→成片、视频/分镜/镜头/图片→工作台、工作台→成片/再拆解、策略→配音工作台）"};
+  return {ok:false, reason:"该连线不被允许（可用：视频→拆解、拆解→策略、产品图→需产品图策略、产品图→确认状态端口、策略→确认/任务/镜头/工作台、计划→镜头、镜头→合成/工作台、合成→成片、视频/分镜/镜头/图片→工作台、工作台→成片/再拆解、工作台→配音工作台）"};
 };
 
 // 橙色 automation 边有效性：与紫色语义/数据边完全分离，只负责执行依赖
@@ -506,7 +506,9 @@ Canvas.store = (function(){
         });
         state.edges.push({
           id: "e_" + Date.now() + "_" + Math.random().toString(36).slice(2,8),
-          source: n.id, sourceHandle: "plan", target: _awId, targetHandle: "plan",
+          source: _hasWb ? (state.edges.find(function(e){ return e.source===n.id && e.sourceHandle==="plan" && state.nodes.some(function(t){ return t.id===e.target && t.type==="editing_workbench"; }); })||{}).target || n.id : n.id,
+          sourceHandle: _hasWb ? "master" : "plan",
+          target: _awId, targetHandle: _hasWb ? "master" : "plan",
           kind: Canvas.EDGE_KIND ? Canvas.EDGE_KIND.DATA : "data",
         });
         if(_hasWb){
@@ -2553,7 +2555,7 @@ Canvas.actions = (function(){
       subtitleMode:"preserve_original",
       edl:Canvas.actions.createDefaultEdl(),
     });
-    Canvas.store.addEdge(stratNode.id, "plan", awNode.id, "plan");
+    Canvas.store.addEdge(wbNode.id, "master", awNode.id, "master");
 
     // 连接 strategy.plan → workbench.plan
     Canvas.store.addEdge(stratNode.id, "plan", wbNode.id, "plan");
@@ -4402,14 +4404,15 @@ Canvas.view = (function(){
     paramRow.appendChild(failSel);
     box.appendChild(paramRow);
 
-    // 按钮区
+    // 保存视频按钮
     var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
-    var batchLabel="批量生成视频";
-    var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},batchLabel);
-    var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"仅渲染导出");
-    if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
-    btnRow.appendChild(batchBtn);
-    btnRow.appendChild(renderBtn);
+    var saveBtn=Canvas.h("button",{class:"cv-tb-btn",style:"border-color:#7ee3b8;color:#7ee3b8",onclick:function(){
+      if(d.masterUrl){
+        var a=document.createElement("a"); a.href=d.masterUrl; a.download=(d.title||"成片")+".mp4"; a.click();
+      } else { Canvas.toast("尚未生成成片","warn"); }
+    }},"保存视频");
+    if(!d.masterUrl){ saveBtn.disabled=true; saveBtn.title="剪辑工作台生成成片后可保存"; }
+    btnRow.appendChild(saveBtn);
     box.appendChild(btnRow);
   }
 

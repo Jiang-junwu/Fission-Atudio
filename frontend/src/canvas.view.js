@@ -404,14 +404,15 @@ Canvas.view = (function(){
     paramRow.appendChild(failSel);
     box.appendChild(paramRow);
 
-    // 按钮区
+    // 保存视频按钮
     var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
-    var batchLabel="批量生成视频";
-    var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},batchLabel);
-    var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"仅渲染导出");
-    if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
-    btnRow.appendChild(batchBtn);
-    btnRow.appendChild(renderBtn);
+    var saveBtn=Canvas.h("button",{class:"cv-tb-btn",style:"border-color:#7ee3b8;color:#7ee3b8",onclick:function(){
+      if(d.masterUrl){
+        var a=document.createElement("a"); a.href=d.masterUrl; a.download=(d.title||"成片")+".mp4"; a.click();
+      } else { Canvas.toast("尚未生成成片","warn"); }
+    }},"保存视频");
+    if(!d.masterUrl){ saveBtn.disabled=true; saveBtn.title="剪辑工作台生成成片后可保存"; }
+    btnRow.appendChild(saveBtn);
     box.appendChild(btnRow);
   }
 
