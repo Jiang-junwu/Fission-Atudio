@@ -4644,6 +4644,10 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
         if not text_ref or not text_ref.get("text"):
             return {"status": "waiting_input", "result": None, "error": "等待提示词"}
         prompt = text_ref.get("text", "")
+        gen_ratio = text_ref.get("ratio", "9:16")
+        gen_duration = text_ref.get("duration", 5)
+        if not isinstance(gen_duration, (int, float)):
+            gen_duration = 5
         image_ref = _wf_get_step_input(run_doc, step_id, "image")
         reference_image_path = ""
         if image_ref and image_ref.get("asset_id"):
@@ -4656,7 +4660,7 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
             pstatus = provider.status()
             if not pstatus["available"]:
                 return {"status": "failed", "result": None, "error": "PicoSpark 视频不可用：" + pstatus.get("reason", "")}
-            submit_result = provider.submit(prompt, reference_image_path=reference_image_path or None, duration=5)
+            submit_result = provider.submit(prompt, reference_image_path=reference_image_path or None, duration=int(gen_duration))
             if submit_result.get("status") != "ok":
                 return {"status": "failed", "result": None, "error": submit_result.get("error", "提交失败")}
             task_id = submit_result.get("taskId", "")
@@ -5259,6 +5263,8 @@ async def submit_workflow_input(
     step_id: str = Form(default=""),
     asset_id: str = Form(default=""),
     text: str = Form(default=""),
+    ratio: str = Form(default="9:16"),
+    duration: str = Form(default="5"),
 ):
     """提交输入素材：上传文件或选择已有 asset。owner_id 由服务端填写。"""
     try:
@@ -5324,6 +5330,8 @@ async def submit_workflow_input(
                 input_entry["kind"] = "text"
                 input_entry["text"] = text
                 input_entry["filename"] = ""
+                input_entry["ratio"] = ratio
+                input_entry["duration"] = int(duration) if str(duration).isdigit() else 5
             else:
                 return {"status": "error", "message": "需要上传文件、输入提示词或选择已有素材"}
             doc.setdefault("inputs", []).append(input_entry)

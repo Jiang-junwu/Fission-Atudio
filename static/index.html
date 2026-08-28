@@ -1931,15 +1931,6 @@ async function pmRenderRunDetail(rid,silent){
       html+='<div style="margin-bottom:16px;text-align:center"><button class="primary" style="font-size:14px;padding:10px 28px" onclick="pmStartRun(\''+rid+'\')">'+(run.workflow_mode==='automation'?'一键生成':'开始执行')+'</button></div>';
     }
 
-    // 检查输入步骤是否都就绪
-    var inputSteps=steps.filter(function(s){ return s.node_type==='image_ref'||s.node_type==='text_input'; });
-    var inputReady=inputSteps.length>0 && inputSteps.every(function(s){ return s.status==='completed'; });
-    var genStep=steps.find(function(s){ return s.node_type==='free_generate'; });
-    var genPending=genStep && (genStep.status==='pending'||genStep.status==='ready');
-    if(inputReady && genPending && run.status!=='running' && run.status!=='completed'){
-      html+='<div style="margin:16px 0;text-align:center"><button class="primary" style="font-size:15px;padding:12px 36px" onclick="pmGenerateFreeVideo(\''+rid+'\',\''+genStep.step_id+'\')">生成视频</button></div>';
-    }
-
     // 步骤卡片（横向不换行）
     html+='<div class="pm-run-steps">';
     steps.forEach(function(s,i){
@@ -1973,7 +1964,21 @@ async function pmRenderRunDetail(rid,silent){
       if(s.node_type==='text_input'&&s.status!=='completed'){
         uploadHtml='<div style="margin-top:8px">'+
           '<textarea id="pmText_'+s.step_id+'" placeholder="输入视频生成提示词" style="width:100%;min-height:60px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical">'+savedText+'</textarea>'+
-          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px" onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value)">保存提示词</button>'+
+          '<div style="display:flex;gap:8px;margin-top:6px;align-items:center">'+
+            '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">尺寸</label>'+
+              '<select id="pmRatio_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px">'+
+                '<option value="9:16">9:16 竖屏</option>'+
+                '<option value="16:9">16:9 横屏</option>'+
+                '<option value="1:1">1:1 方形</option>'+
+              '</select></div>'+
+            '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">时长</label>'+
+              '<select id="pmDuration_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px">'+
+                '<option value="5">5秒</option>'+
+                '<option value="10">10秒</option>'+
+                '<option value="15">15秒</option>'+
+              '</select></div>'+
+          '</div>'+
+          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px" onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value,document.getElementById(\'pmRatio_'+s.step_id+'\')?document.getElementById(\'pmRatio_'+s.step_id+'\').value:\'9:16\',document.getElementById(\'pmDuration_'+s.step_id+'\')?document.getElementById(\'pmDuration_'+s.step_id+'\').value:\'5\')">保存提示词</button>'+
           '</div>';
       }
       if((s.node_type==='video_source'||s.node_type==='image_ref')&&s.status!=='completed'){
@@ -2046,11 +2051,13 @@ async function pmRetryStep(rid,stepId){
     else { toast((r&&r.message)||'重试失败'); }
   }catch(e){ toast('重试失败：'+e.message); }
 }
-async function pmSubmitText(rid,stepId,text){
+async function pmSubmitText(rid,stepId,text,ratio,duration){
   if(!text||!text.trim()){ toast('请输入提示词','warn'); return; }
   var fd=new FormData();
   fd.append('step_id',stepId);
   fd.append('text',text.trim());
+  fd.append('ratio',ratio||'9:16');
+  fd.append('duration',duration||'5');
   try{
     toast('正在保存…');
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
