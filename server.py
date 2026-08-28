@@ -5284,8 +5284,14 @@ async def start_workflow_run(run_id: str, request: Request):
                 )
                 thread.start()
             else:
+                # manual 模式：只设第一步为 ready，不改 run.status（保持 created）
+                # 步骤执行时由 _perform_step_execution → _update_run_status_after_step 管理 run.status
                 if step_states:
-                    step_states[0]["status"] = "ready"
+                    # 找第一个非 completed 的步骤设为 ready
+                    for s in step_states:
+                        if s.get("status") not in ("completed", "skipped"):
+                            s["status"] = "ready"
+                            break
                 _save_workflow_run(run_id, doc)
         return {"status": "ok", "run": _workflow_run_summary(run_id, doc)}
     except ValueError as ve:
@@ -5303,18 +5309,7 @@ async def execute_workflow_step(run_id: str, step_id: str, request: Request):
             return {"status": "not_found", "message": "运行不存在"}
         if doc.get("owner_id") != _current_user_id(request):
             return {"status": "forbidden", "message": "无权操作此运行"}
-        # 自由创作允许 created 状态执行 free_generate（有独立校验）
-        is_free_create = any(s.get("node_type") == "free_generate" for s in doc.get("step_states") or [])
-        target_step = None
-        for s in doc.get("step_states") or []:
-            if s.get("step_id") == step_id:
-                target_step = s
-                break
-        if doc.get("status") == "created":
-            if is_free_create and target_step and target_step.get("node_type") == "free_generate":
-                pass  # 允许
-            else:
-                return {"status": "error", "message": "请先点击开始执行"}
+        # 允许 created 和 running 状态执行步骤（manual 模式由用户控制步骤执行顺序）
         ok, step_or_error, run_summary = _perform_step_execution(run_id, step_id)
         if not ok:
             return {"status": "error", "message": step_or_error}
