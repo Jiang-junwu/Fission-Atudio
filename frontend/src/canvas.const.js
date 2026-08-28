@@ -66,11 +66,6 @@ Canvas.NODE_TYPES = {
     inputs:[{id:"plan", label:"计划"}], outputs:[{id:"task", label:"任务"}],
     desc:"重新生成只创建待执行任务并提示费用风险，不自动调用模型。",
   },
-  result: {
-    icon:"🎞", label:"成片结果", color:"#2f7a5e",
-    inputs:[{id:"task", label:"任务"}], outputs:[{id:"storyboard", label:"再拆解"}],
-    desc:"每条成片一个结果主节点；无真实结果时显示待生成/演示状态。",
-  },
   shot: {
     icon:"🎬", label:"镜头生成", color:"#b56a2a",
     inputs:[{id:"plan", label:"计划"}], outputs:[{id:"shot", label:"镜头"}],
@@ -92,7 +87,13 @@ Canvas.NODE_TYPES = {
       {id:"image", label:"产品图"},
       {id:"plan", label:"计划"},
     ], outputs:[{id:"master", label:"成片"}],
-    desc:"",
+    desc:"分镜生成与逐镜渲染",
+    automation: {in:true, out:true},
+  },
+  audio_workbench: {
+    icon:"🔊", label:"配音工作台", color:"#6a4a8a",
+    inputs:[{id:"plan", label:"计划"}], outputs:[],
+    desc:"音轨/字幕/参数/批量执行",
     automation: {in:true, out:true},
   },
 };
@@ -111,14 +112,14 @@ Canvas.PORT_SEM = {
   strategy:{storyboard:"storyboard", image:"image", plan:"plan"},
   confirm:{plan:"plan", raw:"image", powder:"image", liquid:"image"},
   task:{plan:"plan", task:"task"},
-  result:{task:"task", storyboard:"storyboard"},
+  audio_workbench:{plan:"plan"},
   shot:{plan:"plan", shot:"shot"},
   compose:{shot:"shot", master:"master"},
   editing_workbench:{video:"video", storyboard:"storyboard", shot:"shot", image:"image", plan:"plan", master:"master"},
 };
 
 // 有效连接表：source(nodeType.sem) -> 允许的 target(nodeType.sem)
-// 特殊：image -> strategy 仅在策略 needs_image 时有效；result.storyboard -> analyze.video（结果再拆解）
+// 特殊：image -> strategy 仅在策略 needs_image 时有效
 Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
   if(!srcNode || !tgtNode || srcNode.id === tgtNode.id){
     return {ok:false, reason:"不能连接到同一节点"};
@@ -132,8 +133,6 @@ Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
   if(srcSem==="video" && tgtSem==="video") return {ok:true};
   // 分镜 -> 策略
   if(srcSem==="storyboard" && tgtSem==="storyboard" && tgtNode.type==="strategy") return {ok:true};
-  // 结果再拆解：result.storyboard -> analyze.video
-  if(srcSem==="storyboard" && srcNode.type==="result" && tgtSem==="video" && tgtNode.type==="analyze") return {ok:true};
   // 图片 -> 策略（仅需产品图的策略）
   if(srcSem==="image" && tgtSem==="image" && tgtNode.type==="strategy"){
     const stratKey = (tgtNode.data && tgtNode.data.strategy) || "replace";
@@ -150,14 +149,10 @@ Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
   if(srcSem==="plan" && tgtSem==="plan" && (tgtNode.type==="confirm" || tgtNode.type==="task")) return {ok:true};
   // 确认 -> 任务
   if(srcSem==="plan" && srcNode.type==="confirm" && tgtSem==="plan" && tgtNode.type==="task") return {ok:true};
-  // 任务 -> 结果
-  if(srcSem==="task" && tgtSem==="task" && tgtNode.type==="result") return {ok:true};
   // 计划/确认 -> 镜头生成节点（逐镜头数据连线）
   if(srcSem==="plan" && tgtSem==="plan" && tgtNode.type==="shot") return {ok:true};
   // 镜头 -> 整片合成（逐镜头到合成主节点）
   if(srcSem==="shot" && tgtSem==="shot" && tgtNode.type==="compose") return {ok:true};
-  // 合成成片 -> 结果节点（合成→成片）
-  if(srcSem==="master" && srcNode.type==="compose" && tgtSem==="task" && tgtNode.type==="result") return {ok:true};
   // 剪辑工作台输入：视频→workbench.video, 分镜→workbench.storyboard, 镜头→workbench.shot, 图片→workbench.image
   if(tgtNode.type==="editing_workbench"){
     if(srcSem==="video" && tgtSem==="video") return {ok:true};
@@ -171,11 +166,13 @@ Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
     // compose 成片 → workbench（成片再剪辑）
     if(srcSem==="master" && srcNode.type==="compose" && tgtSem==="video") return {ok:true};
   }
-  // 剪辑工作台成片 → 结果节点
-  if(srcSem==="master" && srcNode.type==="editing_workbench" && tgtSem==="task" && tgtNode.type==="result") return {ok:true};
   // 剪辑工作台成片 → 再拆解
   if(srcSem==="master" && srcNode.type==="editing_workbench" && tgtSem==="video" && tgtNode.type==="analyze") return {ok:true};
-  return {ok:false, reason:"该连线不被允许（可用：视频→拆解、拆解→策略、产品图→需产品图策略、产品图→确认状态端口、策略→确认/任务/镜头/工作台、任务→结果、计划→镜头、镜头→合成/工作台、合成→成片、结果→再拆解、视频/分镜/镜头/图片→工作台、工作台→成片/再拆解）"};
+  // 配音工作台：策略计划 → audio_workbench.plan
+  if(tgtNode.type==="audio_workbench"){
+    if(srcSem==="plan" && tgtSem==="plan" && (srcNode.type==="strategy" || srcNode.type==="confirm")) return {ok:true};
+  }
+  return {ok:false, reason:"该连线不被允许（可用：视频→拆解、拆解→策略、产品图→需产品图策略、产品图→确认状态端口、策略→确认/任务/镜头/工作台、计划→镜头、镜头→合成/工作台、合成→成片、视频/分镜/镜头/图片→工作台、工作台→成片/再拆解、策略→配音工作台）"};
 };
 
 // 橙色 automation 边有效性：与紫色语义/数据边完全分离，只负责执行依赖

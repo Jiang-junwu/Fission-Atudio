@@ -570,21 +570,9 @@ Canvas.view = (function(){
       const acts=Canvas.h("div",{class:"cv-node-actions"});
       acts.appendChild(Canvas.h("button",{class:"cv-mini-btn",onclick:ev=>{ev.stopPropagation();Canvas.actions.runTask(node);}}, "重新生成"));
       box.appendChild(acts);
-    } else if(node.type==="result"){
-      if(d.real && d.real.video_url){ box.appendChild(Canvas.h("div",{class:"cv-node-thumb has",style:`background-image:url('${d.real.cover||d.real.video_url}')`})); }
-      else { box.appendChild(Canvas.h("div",{}, "状态："+(d.status||"待生成")));
-        if(!d.real) box.appendChild(Canvas.h("span",{class:"cv-demo-tag"}, "演示 · 未生成真实成片"));
-      }
-      if(d.shots && d.shots.length){
-        const wrap2=Canvas.h("div",{class:"cv-shots"});
-        d.shots.slice(0, node.collapsed?0:6).forEach(s=>{ const row=Canvas.h("div",{class:"cv-shot"}); row.appendChild(Canvas.h("span",{},"镜"+s.shot_id)); const op=s.operation||"keep"; row.appendChild(Canvas.h("span",{class:"cv-tag "+(op==="keep"?"keep":op==="replace_material"?"material":op==="replace_hook"?"hook":op==="replace_visual"?"replace":op==="insert_preroll"?"hook":"keep")}, opLabel(op))); if(s.needs_confirmation) row.appendChild(Canvas.h("span",{class:"cv-tag confirm"},"需确认")); if(s.fallback) row.appendChild(Canvas.h("span",{},"↩回退")); wrap2.appendChild(row); });
-        if(d.shots.length>6) wrap2.appendChild(Canvas.h("div",{class:"cv-muted"},"…共 "+d.shots.length+" 镜"));
-        box.appendChild(wrap2);
-      }
-      const acts=Canvas.h("div",{class:"cv-node-actions"});
-      if(d.real && d.real.video_url) acts.appendChild(Canvas.h("a",{class:"cv-mini-btn",href:d.real.video_url,download:((d.real.title||"成片")+".mp4"),onclick:ev=>ev.stopPropagation()},"下载成片"));
-      acts.appendChild(Canvas.h("button",{class:"cv-mini-btn",onclick:ev=>{ev.stopPropagation();Canvas.store.updateNode(node.id,{collapsed:!node.collapsed});}}, node.collapsed?"展开分镜":"折叠分镜"));
-      box.appendChild(acts);
+    } else if(node.type==="audio_workbench"){
+      // 配音工作台：音轨/字幕/参数/批量执行
+      _renderAudioWorkbench(node, box);
     } else if(node.type==="shot"){
       var st=d.status||"pending";
       var stMap={"pending":"#f0c674","reuse":"#9ea2c4","generated":"#7ee3b8","failed":"#ff6b6b","执行失败":"#ff6b6b","提交未知":"#f0a04b","blocked":"#f0a04b","obsolete":"#6b6b6b"};
@@ -819,24 +807,42 @@ Canvas.workbench = (function(){
       upperSection.appendChild(shotList);
     }
     body.appendChild(upperSection);
+  }
 
-    // === 下半部分：音轨/字幕/统一参数/批量执行 ===
-    var lowerSection=Canvas.h("div",{class:"cv-wb-section"});
-    lowerSection.appendChild(Canvas.h("div",{class:"cv-wb-section-head"},[Canvas.h("strong",{},"音轨 / 字幕 / 参数 / 批量执行")]));
+  // 配音工作台节点渲染（独立节点，非全屏）
+  function _renderAudioWorkbench(node, box){
+    var d=node.data||{};
+    var wbNode=node; // 配音工作台自身就是 wbNode
+    var genShots=d.generationShots||[];
+
+    // 成片预览
+    var preview=Canvas.h("div",{class:"cv-wb-preview",style:"margin-bottom:8px"});
+    if(d.masterUrl){
+      preview.appendChild(Canvas.h("video",{src:d.masterUrl,controls:true,preload:"metadata",style:"width:100%;max-height:200px;border-radius:8px;background:#000"}));
+    } else if(d.renderStatus==="running"){
+      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"渲染中…"));
+    } else {
+      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"成片预览 — 渲染后显示"));
+    }
+    box.appendChild(preview);
+
+    // 渲染状态
+    var renderSt=d.renderStatus||"idle";
+    var stColor=renderSt==="ok"?"#7ee3b8":(renderSt==="running"?"#7ee3b8":(renderSt==="failed"?"#ff6b6b":"#a0a3c8"));
+    var stText={idle:"待渲染",running:"渲染中…",ok:"✅ 渲染成功",failed:"❌ 渲染失败"}[renderSt]||renderSt;
+    box.appendChild(Canvas.h("div",{class:"cv-wb-meta",style:"color:"+stColor},"渲染："+stText+(d.renderError?(" · "+String(d.renderError).slice(0,60)):"")));
 
     // 音频模式
     var audioRow=Canvas.h("div",{class:"cv-wb-param-row"});
     audioRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"音频"));
     var audioMode=d.audioMode||"reuse_original";
-    // 旧值 resynthesize 迁移到 regenerate
     if(audioMode==="resynthesize") audioMode="regenerate";
-    // rebuild 默认 mute
     if(d.is_rebuild && (!d.audioMode)) audioMode="mute";
-    var audioSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{audioMode:e.target.value}); rerender(); }});
+    var audioSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{audioMode:e.target.value}); Canvas.view.render(); }});
     [["reuse_original","复用原声（默认）"],["mute","静音（无音轨）"],["regenerate","重新配音（尚未配置）"]].forEach(function(o){
       var op=Canvas.h("option",{value:o[0]},o[1]);
       if(audioMode===o[0]) op.selected=true;
-      if(o[0]==="regenerate") op.disabled=true; // 无真实 TTS Provider
+      if(o[0]==="regenerate") op.disabled=true;
       audioSel.appendChild(op);
     });
     audioRow.appendChild(audioSel);
@@ -851,13 +857,13 @@ Canvas.workbench = (function(){
     } else {
       audioRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"最终 EDL 使用原视频受控 token 作为音轨源"));
     }
-    lowerSection.appendChild(audioRow);
+    box.appendChild(audioRow);
 
     // 字幕模式
     var subRow=Canvas.h("div",{class:"cv-wb-param-row"});
     subRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"字幕"));
     var subMode=d.subtitleMode||"preserve_original";
-    var subSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{subtitleMode:e.target.value}); Canvas.actions._syncWorkbenchEdl(wbNode); rerender(); }});
+    var subSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{subtitleMode:e.target.value}); Canvas.actions._syncWorkbenchEdl(wbNode); Canvas.view.render(); }});
     var subOptions=[["preserve_original","保留原片字幕（默认）"],["overlay_transcript","叠加拆解转录字幕"],["regenerate","从新脚本生成字幕"],["none","不新增字幕"]];
     if(d.is_rebuild){ subOptions=[["regenerate","从新脚本生成字幕（默认）"],["reuse_original","保留原片字幕"],["none","不新增字幕"]]; }
     subOptions.forEach(function(o){
@@ -867,17 +873,13 @@ Canvas.workbench = (function(){
     });
     subRow.appendChild(subSel);
     if(subMode==="overlay_transcript"){
-      var inputs=Canvas.actions.collectWorkbenchInputs(wbNode);
-      var sbCount=(inputs.storyboard||[]).filter(function(sb){return sb.transcript;}).length;
-      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从拆解转录生成 "+sbCount+" 条字幕（可编辑）"));
+      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从拆解转录生成字幕（可编辑）"));
     } else if(subMode==="regenerate"){
-      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从重写脚本的口播段落生成字幕，与镜头时间段对齐"));
-    } else if(subMode==="preserve_original"){
-      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"原片已烧录字幕时默认选择，避免重复字幕"));
+      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从重写脚本的口播段落生成字幕"));
     }
-    lowerSection.appendChild(subRow);
+    box.appendChild(subRow);
 
-    // 统一参数
+    // 参数
     var gs2=d.generationSettings||{};
     var paramRow=Canvas.h("div",{class:"cv-wb-param-row"});
     paramRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"参数"));
@@ -892,42 +894,7 @@ Canvas.workbench = (function(){
       failSel.appendChild(op);
     });
     paramRow.appendChild(failSel);
-    lowerSection.appendChild(paramRow);
-
-    // 字幕列表（overlay_transcript 时可编辑）
-    if(subMode==="overlay_transcript"){
-      var edl=d.edl||{};
-      var subs=edl.subtitles||[];
-      if(subs.length){
-        var subList=Canvas.h("div",{class:"cv-wb-sub-list"});
-        subs.forEach(function(sub,si){
-          subList.appendChild(Canvas.h("div",{class:"cv-wb-sub-row"},[
-            Canvas.h("input",{type:"number",step:"0.01",value:(sub.start||0).toFixed(2),style:"width:55px",onchange:function(e){ sub.start=parseFloat(e.target.value)||0; Canvas.actions._syncWorkbenchEdl(wbNode); }}),
-            Canvas.h("span",{},"–"),
-            Canvas.h("input",{type:"number",step:"0.01",value:(sub.end||0).toFixed(2),style:"width:55px",onchange:function(e){ sub.end=parseFloat(e.target.value)||0; Canvas.actions._syncWorkbenchEdl(wbNode); }}),
-            Canvas.h("input",{type:"text",value:sub.text||"",style:"flex:1;min-width:120px",onchange:function(e){ sub.text=e.target.value; Canvas.actions._syncWorkbenchEdl(wbNode); }}),
-          ]));
-        });
-        lowerSection.appendChild(subList);
-      }
-    }
-
-    // 成片预览
-    var preview=Canvas.h("div",{class:"cv-wb-preview"});
-    if(d.masterUrl){
-      preview.appendChild(Canvas.h("video",{src:d.masterUrl,controls:true,preload:"metadata",style:"width:100%;max-height:240px;border-radius:8px;background:#000"}));
-    } else if(d.renderStatus==="running"){
-      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"渲染中…"));
-    } else {
-      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"成片预览 — 渲染后显示"));
-    }
-    lowerSection.appendChild(preview);
-
-    // 渲染状态
-    var renderSt=d.renderStatus||"idle";
-    var stColor=renderSt==="ok"?"#7ee3b8":(renderSt==="running"?"#7ee3b8":(renderSt==="failed"?"#ff6b6b":"#a0a3c8"));
-    var stText={idle:"待渲染",running:"渲染中…",ok:"✅ 渲染成功",failed:"❌ 渲染失败"}[renderSt]||renderSt;
-    lowerSection.appendChild(Canvas.h("div",{class:"cv-wb-meta",style:"color:"+stColor},"渲染："+stText+(d.renderError?(" · "+String(d.renderError).slice(0,60)):"")));
+    box.appendChild(paramRow);
 
     // 按钮区
     var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
@@ -935,13 +902,9 @@ Canvas.workbench = (function(){
     var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},batchLabel);
     var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"仅渲染导出");
     if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
-    var wbGenDisabled = Canvas.actions && Canvas.actions.isGenerationAvailable && !Canvas.actions.isGenerationAvailable("video_generation");
-    if(wbGenDisabled){ batchBtn.disabled=true; batchBtn.title=Canvas.actions.getGenerationDisabledReason("video_generation")||"生成服务已暂停"; }
     btnRow.appendChild(batchBtn);
     btnRow.appendChild(renderBtn);
-    lowerSection.appendChild(btnRow);
-
-    body.appendChild(lowerSection);
+    box.appendChild(btnRow);
   }
 
   // 渲染单个分镜生成卡片：原参考图 | 锚点图 | 分镜视频

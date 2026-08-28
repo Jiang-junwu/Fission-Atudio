@@ -739,13 +739,9 @@ Canvas.actions = (function(){
     });
     // 数据连线：每个 shot.shot → compose.shot
     shotNodes.forEach(sn=>Canvas.store.addEdge(sn.id, "shot", compose.id, "shot"));
-    // 可选：compose.master → 新建 result 节点
-    const result = Canvas.store.addNode("result", baseX + 520, baseY, {
-      title:"成片结果", status:"待生成", real:null, shots:timeline.map(s=>({shot_id:s.shot_id,operation:s.operation,needs_confirmation:s.needs_confirmation,fallback:false})),
-    });
-    Canvas.store.addEdge(compose.id, "master", result.id, "task");
+    // 成片结果节点已移除——剪辑工作台直接生成成片并下载
     Canvas.toast("已生成 "+shotNodes.length+" 个镜头节点 + 合成主节点","ok");
-    return {ok:true, shotNodes, compose, result};
+    return {ok:true, shotNodes, compose};
   }
 
   // 唯一镜头节点同步：按 shot_id 把 strategy plan 的镜头同步到画布 shot 节点。
@@ -1235,23 +1231,17 @@ Canvas.actions = (function(){
     }catch(e){ Canvas.store.updateNode(node.id,{renderStatus:"failed",renderError:e.message}); Canvas.toast("渲染异常："+e.message,"error"); return {ok:false,reason:e.message}; }
   }
 
-  // 渲染成功后创建/更新成片输出节点
+  // 渲染成功后更新工作台成片预览（不再创建 result 节点）
   function _upsertWorkbenchOutputNode(wbNode,result){
-    const s=Canvas.store.state;
-    // 查找已连接的 result 节点
-    const rEdge=s.edges.find(e=>e.source===wbNode.id && e.sourceHandle==="master" && e.targetHandle==="task");
-    if(rEdge){
-      const rn=s.nodes.find(n=>n.id===rEdge.target);
-      if(rn){ Canvas.store.updateNode(rn.id,{real:{video_url:result.master_url||"",title:"剪辑工作台成片"},status:"已生成",masterToken:result.master||""}); return; }
-    }
-    // 无连接的 result 节点 → 新建
-    const result2=Canvas.store.addNode("result",(wbNode.x||0)+260,(wbNode.y||0),{
-      title:"成片结果 · 剪辑工作台",status:"已生成",real:{video_url:result.master_url||"",title:"剪辑工作台成片"},masterToken:result.master||"",
-      shots:null,stateBadge:{kind:"real",text:"成片"},
+    Canvas.store.updateNode(wbNode.id,{
+      masterUrl:result.master_url||"",
+      masterToken:result.master||"",
+      renderStatus:"ok",
     });
-    Canvas.store.addEdge(wbNode.id,"master",result2.id,"task");
-    Canvas.toast("已创建成片输出节点","ok");
+    Canvas.toast("成片已生成，可在工作台下载","ok");
   }
+
+  // 服务重启后恢复  }
 
   // 服务重启后恢复：检查所有 editing_workbench 节点的 renderJobId，
   // 若状态为 queued/running 则用同一 jobId 继续 GET 轮询（绝不重新 POST render）。
@@ -1821,6 +1811,18 @@ Canvas.actions = (function(){
       subtitleMode:"preserve_original",
       edl:createDefaultEdl(),
     });
+    // 同时创建配音工作台
+    var awNode = Canvas.store.addNode("audio_workbench", baseX, baseY + 220, {
+      title:"配音工作台",
+      plan_id:"",
+      generationShots:[],
+      generationSettings:{ model:"picospark_video", aspect_ratio:"9:16", failure_strategy:"stop_on_error" },
+      audioMode:"reuse_original",
+      subtitleMode:"preserve_original",
+      edl:Canvas.actions.createDefaultEdl(),
+    });
+    Canvas.store.addEdge(stratNode.id, "plan", awNode.id, "plan");
+
     // 连接 strategy.plan → workbench.plan
     Canvas.store.addEdge(stratNode.id, "plan", wbNode.id, "plan");
     // 自动连接上游 analyze.storyboard → workbench.storyboard
