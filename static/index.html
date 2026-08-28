@@ -2005,7 +2005,7 @@ async function pmRenderRunDetail(rid,silent){
         (s.result_count?'<div style="font-size:11px;color:var(--green);margin-top:4px">'+s.result_count+' 个结果</div>':'')+
         (s.error?'<div style="font-size:11px;color:#ff6b6b;margin-top:4px">'+s.error+'</div>':'')+
         (s.status==='failed'?'<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">重试</button></div>':'')+
-        (s.status==='ready'&&run.status!=='running'&&run.status!=='completed'?'<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="pmExecuteStep(\''+rid+'\',\''+s.step_id+'\')">执行</button></div>':'')+
+        (s.status==='ready'||s.status==='pending')&&run.status!=='running'&&run.status!=='completed'?'<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;border-color:#7ee3b8;color:#7ee3b8" onclick="pmExecuteStep(\''+rid+'\',\''+s.step_id+'\')">执行</button></div>':''+
         '</div>';
       html+=stepHtml;
     });html+='</div>';
