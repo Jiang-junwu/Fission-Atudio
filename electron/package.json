@@ -1,6 +1,6 @@
 {
   "name": "fission-studio",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "fission studio — AI 视频裂变平台",
   "main": "main.js",
   "scripts": {
@@ -47,7 +47,8 @@
           "from": "resources/ffmpeg",
           "to": "ffmpeg"
         }
-      ]
+      ],
+      "artifactName": "FissionStudio-Setup-\\.exe"
     },
     "nsis": {
       "oneClick": false,
