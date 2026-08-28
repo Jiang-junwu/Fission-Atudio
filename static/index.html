@@ -306,8 +306,7 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 /* ====== 工作流卡片网格 ====== */
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,320px));gap:16px;align-items:stretch;width:100%;padding:0 0 20px}
 .pm-template-badge{position:absolute;top:8px;right:8px;background:var(--purple);color:#fff;font-size:9px;padding:2px 6px;border-radius:4px}
-.pm-template-card{min-height:auto!important;height:250px!important;max-height:250px!important}
-.pm-template-card .wf-preview{height:60px!important;min-height:60px!important;flex:0 0 60px!important}
+.pm-template-card{max-height:none}
 .pm-run-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch;width:100%;padding:8px 0 16px}
 .pm-run-step{min-width:0;width:auto;max-width:100%;overflow:hidden}
 .pm-run-step textarea{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;min-height:180px}
@@ -2032,11 +2031,9 @@ async function pmRenderRunDetail(rid,silent){
         }
       }
 
-      // 6. 结果
-      if(s.result && s.result.asset_id && s.result.url){
-        if(s.result.kind==='video'){
-          cardContent+='<div style="margin-top:8px"><video src="'+s.result.url+'" controls preload="metadata" style="width:100%;max-height:160px;border-radius:8px;background:#000"></video></div>';
-        }
+      // 6. 结果：只有视频才显示预览和下载，图片已在输入区显示
+      if(s.result && s.result.asset_id && s.result.url && s.result.kind==='video'){
+        cardContent+='<div style="margin-top:8px"><video src="'+s.result.url+'" controls preload="metadata" style="width:100%;max-height:160px;border-radius:8px;background:#000"></video></div>';
         cardContent+='<div style="margin-top:6px"><a href="'+s.result.url+'" download="video.mp4" style="font-size:11px;color:var(--purple)">下载视频</a></div>';
       }
 

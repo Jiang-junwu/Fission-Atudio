@@ -5230,8 +5230,11 @@ async def get_workflow_run(run_id: str, request: Request):
                         s["error"] = None
                         break
                 doc["status"] = "created"
+        input_node_types = {"image_ref", "text_input", "video_ref", "video_source"}
         output_assets = []
         for s in doc.get("step_states") or []:
+            if s.get("node_type") in input_node_types:
+                continue
             r = s.get("result")
             if r and isinstance(r, dict) and r.get("asset_id"):
                 output_assets.append(r)
