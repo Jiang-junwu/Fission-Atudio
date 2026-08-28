@@ -305,6 +305,11 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 
 /* ====== 工作流卡片网格 ====== */
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,320px));gap:16px;justify-content:start;align-items:start;width:100%;padding:0 0 20px}
+#pmTemplateGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;width:100%}
+@media(max-width:1000px){#pmTemplateGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){#pmTemplateGrid{grid-template-columns:1fr}}
+.pm-run-steps{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;overflow-y:hidden;width:100%;padding:8px 0 16px;align-items:stretch}
+.pm-run-step{flex:1 0 220px;min-width:220px;min-height:100px}
 @media(max-width:768px){.wf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.wf-grid{grid-template-columns:1fr}}
 .wf-card{background:#fff;border:1px solid var(--line);border-radius:11px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s;display:flex;flex-direction:column}
@@ -495,7 +500,7 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
         <!-- 模板选择区 -->
         <div id="pmTemplateArea" style="margin-bottom:20px">
           <div style="font-size:14px;font-weight:700;margin-bottom:10px">从模板创建新画布</div>
-          <div id="pmTemplateGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px"></div>
+          <div id="pmTemplateGrid"></div>
         </div>
         <!-- 顶部标签 -->
         <div style="display:flex;gap:0;border-bottom:2px solid var(--line);margin-bottom:16px">
@@ -1599,26 +1604,26 @@ async function pmLoadTemplates(){
     var r=await fetch('/api/canvas/templates').then(r=>r.json());
     var ts=(r&&r.templates)||[];
     if(!ts.length){ grid.innerHTML='<div style="color:var(--muted);font-size:12px">暂无模板</div>'; return; }
-    grid.innerHTML='<div class="wf-grid">'+ts.map(function(t){
+    grid.innerHTML=ts.map(function(t){
       return '<div class="wf-card" style="cursor:pointer" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
         '<div class="wf-header"><strong>'+t.name+'</strong></div>'+
         '<div class="wf-preview"><div class="wf-preview-flow"><div style="color:#a0a3c8;font-size:12px">'+(t.node_count||0)+' 个节点</div></div></div>'+
         '<div class="wf-body">'+
           '<div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:4px">'+(t.description||'')+'</div>'+
-          '<div style="font-size:11px;color:var(--purple);font-weight:600">→ 点击创建画布</div>'+
+          '<div style="font-size:11px;color:var(--purple);font-weight:600">→ 开始制作</div>'+
         '</div>'+
       '</div>';
-    }).join('')+'</div>';
+    }).join('');
   }catch(e){ grid.innerHTML='<div style="color:#e74c3c;font-size:12px">加载失败</div>'; }
 }
 
 async function pmCreateFromTemplate(tid,tname){
   try{
-    var f=new FormData(); f.append('name',tname); f.append('template_id',tid);
-    var r=await fetch('/api/canvas/projects',{method:'POST',body:f}).then(r=>r.json());
-    if(r&&r.status==='ok'&&r.project){
-      toast('已创建画布：'+tname,'ok');
-      document.querySelector('.nav button[data-page="overview"]').click();
+    toast('正在创建运行任务…');
+    var r=await fetch('/api/canvas/templates/'+tid+'/run',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'&&r.run){
+      toast('已创建运行任务','ok');
+      pmShowRunDetail(r.run.run_id);
     } else { toast((r&&r.message)||'创建失败','error'); }
   }catch(e){ toast('创建异常：'+e.message,'error'); }
 }
@@ -1932,8 +1937,8 @@ async function pmRenderRunDetail(rid,silent){
       html+='<div style="margin-bottom:16px;text-align:center"><button class="primary" style="font-size:14px;padding:10px 28px" onclick="pmStartRun(\''+rid+'\')">'+(run.workflow_mode==='automation'?'一键生成':'开始执行')+'</button></div>';
     }
 
-    // 步骤卡片
-    html+='<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px">';
+    // 步骤卡片（横向不换行）
+    html+='<div class="pm-run-steps">';
     steps.forEach(function(s,i){
       var sc=statusColors[s.status]||'#9ea2c4';
       var sl=statusLabels[s.status]||s.status;
@@ -1961,7 +1966,7 @@ async function pmRenderRunDetail(rid,silent){
           '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">上传 '+label+'</button>'+
           '</div>';
       }
-      var stepHtml='<div style="flex:1;min-width:200px;max-width:280px;background:var(--surface);border-radius:12px;padding:16px;box-shadow:var(--shadow);border-left:3px solid '+sc+'">'+
+      var stepHtml='<div class="pm-run-step" style="background:var(--surface);border-radius:12px;padding:16px;box-shadow:var(--shadow);border-left:3px solid '+sc+'">'+
         '<div style="display:flex;justify-content:space-between;align-items:center">'+
           '<strong style="font-size:13px">'+(i+1)+'. '+s.label+'</strong>'+
           '<span style="font-size:11px;color:'+sc+'">'+sl+'</span>'+

@@ -4022,6 +4022,86 @@ async def get_canvas_template(template_id: str):
         return {"status": "error", "message": str(error)}
 
 
+@app.post("/api/canvas/templates/{template_id}/run")
+async def create_run_from_template(template_id: str, request: Request):
+    """从模板直接创建 WorkflowRun，不经过无限画布。
+    自动查找或创建对应的 workflow，然后创建 run。"""
+    try:
+        tpath = _canvas_template_path(template_id)
+        if not tpath.is_file():
+            return {"status": "error", "message": "模板不存在"}
+        with tpath.open("r", encoding="utf-8") as handle:
+            tpl = json.load(handle)
+        # 查找或创建对应的 workflow（用 template_id 作为 family_id 匹配）
+        workflow_id = None
+        tpl_family = f"tpl_{template_id}"
+        with WORKFLOW_LOCK:
+            for wf_path in WORKFLOW_DIR.glob("*.json"):
+                try:
+                    with wf_path.open("r", encoding="utf-8") as h:
+                        wf = json.load(h)
+                    if wf.get("workflow_family_id") == tpl_family:
+                        workflow_id = wf_path.stem
+                        break
+                except Exception:
+                    continue
+            if not workflow_id:
+                # 创建新 workflow
+                workflow_id = uuid.uuid4().hex
+                nodes = tpl.get("nodes") or []
+                edges = tpl.get("edges") or []
+                for i, n in enumerate(nodes):
+                    if not n.get("id"):
+                        n["id"] = f"node_{i}"
+                workflow_doc = {
+                    "workflow_id": workflow_id,
+                    "name": tpl.get("name", "未命名工作流"),
+                    "description": tpl.get("description", ""),
+                    "author": tpl.get("author", "system"),
+                    "workflow_mode": tpl.get("workflow_mode", "manual"),
+                    "version": 1,
+                    "workflow_family_id": tpl_family,
+                    "published_at": int(time.time()),
+                    "updated_at": int(time.time()),
+                    "owner_id": "local_user",
+                    "status": "published",
+                    "immutable_snapshot": {"nodes": nodes, "edges": edges},
+                }
+                _atomic_write_json(_workflow_path(workflow_id), workflow_doc)
+        # 创建 run
+        workflow_doc = _load_workflow(workflow_id)
+        if workflow_doc is None:
+            return {"status": "error", "message": "工作流创建失败"}
+        owner_id = _current_user_id(request)
+        run_id = uuid.uuid4().hex
+        now = int(time.time())
+        step_states = _build_step_states(workflow_doc)
+        run_doc = {
+            "run_id": run_id,
+            "workflow_id": workflow_id,
+            "workflow_name": workflow_doc.get("name", ""),
+            "workflow_version": workflow_doc.get("version", 1),
+            "workflow_mode": workflow_doc.get("workflow_mode", "manual"),
+            "owner_id": owner_id,
+            "status": "created",
+            "created_at": now,
+            "updated_at": now,
+            "step_states": step_states,
+            "inputs": [],
+            "node_outputs": {},
+            "final_outputs": [],
+            "result": None,
+            "workflow_snapshot": workflow_doc.get("immutable_snapshot", {}),
+        }
+        with WORKFLOW_RUN_LOCK:
+            _save_workflow_run(run_id, run_doc)
+        return {"status": "ok", "run": _workflow_run_summary(run_id, run_doc)}
+    except ValueError as ve:
+        return {"status": "error", "message": str(ve)}
+    except Exception as error:
+        return {"status": "error", "message": str(error)}
+
+
 @app.delete("/api/canvas/templates/{template_id}")
 async def delete_canvas_template(template_id: str):
     """删除模板。本阶段实现接口但删除动作留给用户确认（前端需二次确认）。"""
