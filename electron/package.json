@@ -48,7 +48,7 @@
           "to": "ffmpeg"
         }
       ],
-      "artifactName": "FissionStudio-Setup-\\.exe"
+      "artifactName": "FissionStudio-Setup-${version}.exe"
     },
     "nsis": {
       "oneClick": false,
