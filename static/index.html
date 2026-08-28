@@ -1954,10 +1954,17 @@ async function pmRenderRunDetail(rid,silent){
       }
       // 上传入口：video_source / image_ref 步骤在未完成时显示
       var uploadHtml='';
+      // 已保存的提示词回显
+      var savedText='';
+      var textInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind==='text'; });
+      if(textInputs.length){ savedText=textInputs[0].text||'';
+        inputHtml='<div style="margin-top:6px;padding:8px;background:var(--soft);border-radius:6px"><div style="font-size:10px;color:var(--muted);margin-bottom:4px">已保存的提示词：</div><div style="font-size:12px;color:var(--text);line-height:1.5;white-space:pre-wrap">'+savedText+'</div>'+
+          '<button class="cv-tb-btn" style="font-size:10px;padding:2px 6px;color:#ff6b6b;border-color:#ffc0c0;margin-top:4px" onclick="pmRemoveInput(\''+rid+'\',\''+s.step_id+'\',\''+textInputs[0].input_id+'\')">移除</button></div>';
+      }
       if(s.node_type==='text_input'&&s.status!=='completed'){
         uploadHtml='<div style="margin-top:8px">'+
-          '<textarea id="pmText_'+s.step_id+'" placeholder="输入视频生成提示词" style="width:100%;min-height:60px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical"></textarea>'+
-          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px" onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\')">保存提示词</button>'+
+          '<textarea id="pmText_'+s.step_id+'" placeholder="输入视频生成提示词" style="width:100%;min-height:60px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical">'+savedText+'</textarea>'+
+          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px" onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value)">保存提示词</button>'+
           '</div>';
       }
       if((s.node_type==='video_source'||s.node_type==='image_ref')&&s.status!=='completed'){
@@ -2030,12 +2037,11 @@ async function pmRetryStep(rid,stepId){
     else { toast((r&&r.message)||'重试失败'); }
   }catch(e){ toast('重试失败：'+e.message); }
 }
-async function pmSubmitText(rid,stepId){
-  var ta=document.getElementById('pmText_'+stepId);
-  if(!ta||!ta.value.trim()){ toast('请输入提示词','warn'); return; }
+async function pmSubmitText(rid,stepId,text){
+  if(!text||!text.trim()){ toast('请输入提示词','warn'); return; }
   var fd=new FormData();
   fd.append('step_id',stepId);
-  fd.append('text',ta.value.trim());
+  fd.append('text',text.trim());
   try{
     toast('正在保存…');
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
