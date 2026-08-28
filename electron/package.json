@@ -1,6 +1,6 @@
 {
   "name": "fission-studio",
-  "version": "1.0.1",
+  "version": "1.0.4",
   "description": "fission studio — AI 视频裂变平台",
   "main": "main.js",
   "scripts": {
@@ -38,7 +38,9 @@
       }
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "resources/icon.ico",
       "extraResources": [
         {
@@ -57,7 +59,9 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["arm64"]
+          "arch": [
+            "arm64"
+          ]
         }
       ],
       "category": "public.app-category.video",
