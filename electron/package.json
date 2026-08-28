@@ -1,7 +1,7 @@
 {
   "name": "fission-studio",
-  "version": "1.0.1",
-  "description": "fission studio — AI 视频裂变平台",
+  "version": "1.0.2",
+  "description": "fission studio 鈥?AI 瑙嗛瑁傚彉骞冲彴",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
