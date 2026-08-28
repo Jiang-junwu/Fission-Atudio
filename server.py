@@ -3080,6 +3080,25 @@ def _default_canvas_nodes():
 CANVAS_SCHEMA_VERSION = 3
 
 
+def _template_hash(tpl_doc):
+    """计算模板节点/边/模式的稳定哈希（不含易变字段）。"""
+    import hashlib
+    canonical = json.dumps({
+        "nodes": [{"type": n.get("type"), "data": n.get("data", {})} for n in (tpl_doc.get("nodes") or [])],
+        "edges": [{"sourceHandle": e.get("sourceHandle"), "targetHandle": e.get("targetHandle"), "kind": e.get("kind", "data")} for e in (tpl_doc.get("edges") or [])],
+        "workflow_mode": tpl_doc.get("workflow_mode", "manual"),
+    }, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+# 内置默认模板定义（含 template_version）
+_DEFAULT_TEMPLATES = {
+    "tplrebuild001": {"version": 1, "name": "一键复刻", "description": "视频→拆解→策略(rebuild)→剪辑工作台→配音工作台，产品图可选", "nodes": [{"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}}, {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}}, {"type": "analyze", "x": 340, "y": 200, "data": {}}, {"type": "strategy", "x": 600, "y": 200, "data": {"title": "一键复刻", "strategy": "rebuild"}}, {"type": "editing_workbench", "x": 860, "y": 100, "data": {"title": "剪辑工作台"}}, {"type": "audio_workbench", "x": 860, "y": 350, "data": {"title": "配音工作台"}}], "edges": [{"source": 0, "sourceHandle": "video", "target": 2, "targetHandle": "video"}, {"source": 2, "sourceHandle": "storyboard", "target": 3, "targetHandle": "storyboard"}, {"source": 3, "sourceHandle": "plan", "target": 4, "targetHandle": "plan"}, {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"}]},
+    "tplreplace001": {"version": 1, "name": "分镜替换", "description": "视频→产品图→拆解→策略(replace)→剪辑工作台→配音工作台", "nodes": [{"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}}, {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}}, {"type": "analyze", "x": 340, "y": 200, "data": {}}, {"type": "strategy", "x": 600, "y": 200, "data": {"title": "分镜替换", "strategy": "replace"}}, {"type": "editing_workbench", "x": 860, "y": 100, "data": {"title": "剪辑工作台"}}, {"type": "audio_workbench", "x": 860, "y": 350, "data": {"title": "配音工作台"}}], "edges": [{"source": 0, "sourceHandle": "video", "target": 2, "targetHandle": "video"}, {"source": 1, "sourceHandle": "image", "target": 3, "targetHandle": "image"}, {"source": 2, "sourceHandle": "storyboard", "target": 3, "targetHandle": "storyboard"}, {"source": 3, "sourceHandle": "plan", "target": 4, "targetHandle": "plan"}, {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"}]},
+    "tplfree001": {"version": 2, "name": "自由创作", "description": "上传产品图 + 输入提示词 → PicoSpark 生成视频", "nodes": [{"type": "image_ref", "x": 80, "y": 100, "data": {"title": "上传产品图"}}, {"type": "text_input", "x": 80, "y": 350, "data": {"title": "输入提示词"}}, {"type": "free_generate", "x": 400, "y": 200, "data": {"title": "生成视频"}}], "edges": [{"source": 0, "sourceHandle": "image", "target": 2, "targetHandle": "image"}, {"source": 1, "sourceHandle": "text", "target": 2, "targetHandle": "text"}]},
+}
+
+
 def _ensure_default_templates():
     """启动时自动创建预设模板（如不存在）。"""
     CANVAS_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -3135,10 +3154,21 @@ def _ensure_default_templates():
             ],
         },
     }
-    for tid, tpl in templates.items():
+    for tid, tpl in _DEFAULT_TEMPLATES.items():
         tpath = CANVAS_TEMPLATE_DIR / f"{tid}.json"
+        builtin_version = tpl.get("version", 1)
+        # 版本检测：已有模板版本 >= 内置版本时跳过
         if tpath.exists():
-            continue
+            try:
+                with tpath.open("r", encoding="utf-8") as f:
+                    existing = json.load(f)
+                if existing.get("template_version", 0) >= builtin_version and existing.get("author") == "system":
+                    continue
+                # 版本较低或非 system 但是系统模板，原子覆盖
+                if existing.get("author") != "system":
+                    continue  # 不覆盖用户自建模板
+            except Exception:
+                continue
         # 构建完整模板文档
         id_map = {}
         nodes = []
@@ -3153,16 +3183,18 @@ def _ensure_default_templates():
             if src and tgt:
                 edges.append({"id": uuid.uuid4().hex[:10], "source": src, "sourceHandle": e.get("sourceHandle"), "target": tgt, "targetHandle": e.get("targetHandle"), "kind": "data"})
         doc = {
-            "name": tpl["name"],
-            "description": tpl["description"],
+            "name": tpl.get("name", "未命名"),
+            "description": tpl.get("description", ""),
             "author": "system",
             "workflow_mode": "manual",
+            "template_version": tpl.get("version", 1),
             "updated_at": int(time.time()),
             "nodes": nodes,
             "edges": edges,
         }
+        doc["source_template_hash"] = _template_hash(doc)
         _atomic_write_json(tpath, doc)
-        print(f"[templates] 已创建默认模板: {tpl['name']} ({tid})")
+        print(f"[templates] 已创建/升级默认模板: {tpl.get('name', tid)} ({tid}) v{tpl.get('version', 1)}")
 
 
 def _sanitize_asset_ref(value):
@@ -4036,21 +4068,32 @@ async def create_run_from_template(template_id: str, request: Request):
             return {"status": "error", "message": "模板不存在"}
         with tpath.open("r", encoding="utf-8") as handle:
             tpl = json.load(handle)
-        # 查找或创建对应的 workflow（用 template_id 作为 family_id 匹配）
-        workflow_id = None
+        # 查找或创建对应的 workflow（精确哈希匹配 + 版本选择）
         tpl_family = f"tpl_{template_id}"
+        tpl_hash = _template_hash(tpl)
+        tpl_version = tpl.get("template_version", 1)
+        workflow_id = None
         with WORKFLOW_LOCK:
+            # 收集同 family 的所有 workflow
+            candidates = []
             for wf_path in WORKFLOW_DIR.glob("*.json"):
                 try:
                     with wf_path.open("r", encoding="utf-8") as h:
                         wf = json.load(h)
                     if wf.get("workflow_family_id") == tpl_family:
-                        workflow_id = wf_path.stem
-                        break
+                        candidates.append((wf_path.stem, wf))
                 except Exception:
                     continue
+            # 优先选择 source_template_hash 匹配的最高版本
+            best_version = 0
+            for wid, wf in candidates:
+                if wf.get("source_template_hash") == tpl_hash:
+                    if wf.get("version", 1) > best_version:
+                        best_version = wf.get("version", 1)
+                        workflow_id = wid
+            # 没有匹配的，创建新版本
             if not workflow_id:
-                # 创建新 workflow
+                new_version = max([wf.get("version", 1) for _, wf in candidates], default=0) + 1
                 workflow_id = uuid.uuid4().hex
                 nodes = tpl.get("nodes") or []
                 edges = tpl.get("edges") or []
@@ -4063,9 +4106,11 @@ async def create_run_from_template(template_id: str, request: Request):
                     "description": tpl.get("description", ""),
                     "author": tpl.get("author", "system"),
                     "workflow_mode": tpl.get("workflow_mode", "manual"),
-                    "version": 1,
+                    "version": new_version,
                     "workflow_family_id": tpl_family,
                     "source_template_id": template_id,
+                    "template_version": tpl_version,
+                    "source_template_hash": tpl_hash,
                     "is_template_runtime": True,
                     "hidden_from_workflow_list": True,
                     "published_at": int(time.time()),
