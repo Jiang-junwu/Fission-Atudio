@@ -4065,6 +4065,9 @@ async def create_run_from_template(template_id: str, request: Request):
                     "workflow_mode": tpl.get("workflow_mode", "manual"),
                     "version": 1,
                     "workflow_family_id": tpl_family,
+                    "source_template_id": template_id,
+                    "is_template_runtime": True,
+                    "hidden_from_workflow_list": True,
                     "published_at": int(time.time()),
                     "updated_at": int(time.time()),
                     "owner_id": "local_user",
@@ -5027,7 +5030,12 @@ async def list_workflows(request: Request, status: str = None):
                     continue
         families = {}
         for wid, doc in all_workflows:
+            # 过滤模板运行时创建的内部 workflow，不展示在团队自动化列表
+            if doc.get("hidden_from_workflow_list") or doc.get("is_template_runtime"):
+                continue
             fam = doc.get("workflow_family_id", "")
+            if fam.startswith("tpl_"):
+                continue
             if fam not in families or doc.get("version", 1) > families[fam][1].get("version", 1):
                 families[fam] = (wid, doc)
         result = []

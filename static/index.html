@@ -305,9 +305,9 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 
 /* ====== 工作流卡片网格 ====== */
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,320px));gap:16px;justify-content:start;align-items:start;width:100%;padding:0 0 20px}
-#pmTemplateGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;width:100%}
-@media(max-width:1000px){#pmTemplateGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){#pmTemplateGrid{grid-template-columns:1fr}}
+.pm-template-card .wf-preview{height:90px;aspect-ratio:auto}
+.pm-template-card .wf-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pm-template-badge{position:absolute;top:8px;right:8px;background:var(--purple);color:#fff;font-size:9px;padding:2px 6px;border-radius:4px}
 .pm-run-steps{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;overflow-y:hidden;width:100%;padding:8px 0 16px;align-items:stretch}
 .pm-run-step{flex:1 0 220px;min-width:220px;min-height:100px}
 @media(max-width:768px){.wf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -497,11 +497,6 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
     <!-- ====== 页面：项目管理 ====== -->
     <div class="page" data-page="projects">
       <div id="pmContainer" style="width:100%;box-sizing:border-box;padding:0 4px">
-        <!-- 模板选择区 -->
-        <div id="pmTemplateArea" style="margin-bottom:20px">
-          <div style="font-size:14px;font-weight:700;margin-bottom:10px">从模板创建新画布</div>
-          <div id="pmTemplateGrid"></div>
-        </div>
         <!-- 顶部标签 -->
         <div style="display:flex;gap:0;border-bottom:2px solid var(--line);margin-bottom:16px">
           <button class="cv-tb-btn" id="pmTabWorkflows" style="border-radius:8px 8px 0 0;border-bottom:3px solid var(--purple);background:var(--soft);color:var(--text);padding:10px 24px;font-size:14px">团队自动化</button>
@@ -1593,29 +1588,8 @@ let pmRunPollTimer=null;
 let pmWfStatusFilter='published';
 
 window.loadProjectManagementPage=async function(){
-  pmLoadTemplates();
   pmSwitchTab('workflows');
 };
-
-async function pmLoadTemplates(){
-  var grid=document.getElementById('pmTemplateGrid'); if(!grid) return;
-  grid.innerHTML='<div style="color:var(--muted);font-size:12px">加载中…</div>';
-  try{
-    var r=await fetch('/api/canvas/templates').then(r=>r.json());
-    var ts=(r&&r.templates)||[];
-    if(!ts.length){ grid.innerHTML='<div style="color:var(--muted);font-size:12px">暂无模板</div>'; return; }
-    grid.innerHTML=ts.map(function(t){
-      return '<div class="wf-card" style="cursor:pointer" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
-        '<div class="wf-header"><strong>'+t.name+'</strong></div>'+
-        '<div class="wf-preview"><div class="wf-preview-flow"><div style="color:#a0a3c8;font-size:12px">'+(t.node_count||0)+' 个节点</div></div></div>'+
-        '<div class="wf-body">'+
-          '<div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:4px">'+(t.description||'')+'</div>'+
-          '<div style="font-size:11px;color:var(--purple);font-weight:600">→ 开始制作</div>'+
-        '</div>'+
-      '</div>';
-    }).join('');
-  }catch(e){ grid.innerHTML='<div style="color:#e74c3c;font-size:12px">加载失败</div>'; }
-}
 
 async function pmCreateFromTemplate(tid,tname){
   try{
@@ -1663,25 +1637,45 @@ function pmSetWfFilter(f){
   pmLoadWorkflows();
 }
 
-// --- 团队工作流列表 ---
+// --- 团队工作流列表（合并默认模板）---
 async function pmLoadWorkflows(){
   var container=document.getElementById('pmWfListContainer');
   var el=container||document.getElementById('pmTabContent'); if(!el) return;
-  // 骨架屏（与新卡片结构一致：标题栏 + 4:3预览 + 信息区）
   var skel='<div class="wf-grid">';
   for(var i=0;i<6;i++) skel+='<div class="wf-skeleton"><div class="wf-header"><div style="height:14px;width:70%;background:#f0f0f4;border-radius:4px"></div></div><div class="wf-preview"></div><div class="wf-body"><div style="height:12px;width:90%"></div><div style="height:12px;width:60%"></div><div style="height:20px;width:100%;margin-top:4px"></div></div></div>';
   skel+='</div>';
   el.innerHTML=skel;
   try{
+    var cards=[];
+    // published 时先加载默认模板
+    if(pmWfStatusFilter==='published'){
+      try{
+        var tr=await fetch('/api/canvas/templates').then(r=>r.json());
+        var ts=(tr&&tr.templates)||[];
+        ts.forEach(function(t){
+          cards.push('<div class="wf-card pm-template-card" style="cursor:pointer;position:relative" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
+            '<div class="pm-template-badge">系统模板</div>'+
+            '<div class="wf-header"><strong>'+t.name+'</strong></div>'+
+            '<div class="wf-preview"><div class="wf-preview-flow"><div style="color:#a0a3c8;font-size:12px">'+(t.node_count||0)+' 个节点</div></div></div>'+
+            '<div class="wf-body">'+
+              '<div class="wf-desc" style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:4px">'+(t.description||'')+'</div>'+
+              '<div style="font-size:11px;color:var(--purple);font-weight:600">→ 开始制作</div>'+
+            '</div>'+
+          '</div>');
+        });
+      }catch(e){}
+    }
+    // 加载用户工作流
     var url='/api/workflows?status='+encodeURIComponent(pmWfStatusFilter);
     var r=await fetch(url).then(r=>r.json());
     var wfs=(r&&r.workflows)||[];
-    if(!wfs.length){
-      var emptyMsgs={'published':'暂无团队工作流<br><span style="font-size:12px">请从无限画布发布工作流</span>','disabled':'暂无已停用的工作流','archived':'暂无已归档的工作流'};
+    wfs.forEach(function(w){ cards.push(_renderWfCard(w)); });
+    if(!cards.length){
+      var emptyMsgs={'published':'暂无团队工作流','disabled':'暂无已停用的工作流','archived':'暂无已归档的工作流'};
       el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">'+(emptyMsgs[pmWfStatusFilter]||'暂无工作流')+'</div>';
       return;
     }
-    el.innerHTML='<div class="wf-grid">'+wfs.map(function(w){ return _renderWfCard(w); }).join('')+'</div>';
+    el.innerHTML='<div class="wf-grid">'+cards.join('')+'</div>';
   }catch(e){ el.innerHTML='<div style="color:#e74c3c;padding:20px;font-size:13px">加载失败：'+e.message+'</div>'; }
 }
 
