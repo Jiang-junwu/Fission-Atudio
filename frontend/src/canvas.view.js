@@ -906,6 +906,18 @@ Canvas.workbench = (function(){
       upperSection.appendChild(shotList);
     }
     body.appendChild(upperSection);
+
+    // 按钮区：批量生成 + 合成导出
+    var renderSt=d.renderStatus||"idle";
+    var btnRow=Canvas.h("div",{class:"cv-wb-btn-row",style:"margin-top:12px"});
+    var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},"批量生成视频");
+    var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"合成并导出");
+    if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
+    var wbGenDisabled=Canvas.actions&&Canvas.actions.isGenerationAvailable&&!Canvas.actions.isGenerationAvailable("video_generation");
+    if(wbGenDisabled){ batchBtn.disabled=true; }
+    btnRow.appendChild(batchBtn);
+    btnRow.appendChild(renderBtn);
+    body.appendChild(btnRow);
   }
 
 
