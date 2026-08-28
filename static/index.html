@@ -304,9 +304,14 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 @media(max-width:1100px){.sidebar{width:210px}.main{margin-left:210px;padding:22px 20px 30px}.strategy-grid{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:1fr}}
 
 /* ====== 工作流卡片网格 ====== */
-.wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,320px));gap:16px;justify-content:start;align-items:start;width:100%;padding:0 0 20px}
-.pm-template-card .wf-preview{height:90px;aspect-ratio:auto}
-.pm-template-card .wf-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,300px));gap:16px;align-items:stretch;width:100%;padding:0 0 20px}
+.pm-compact-card{height:250px;min-height:250px;max-height:250px;display:grid;grid-template-rows:52px 88px minmax(0,1fr) 48px;overflow:hidden}
+.pm-compact-card .wf-header{min-height:0;box-sizing:border-box}
+.pm-compact-card .wf-preview{height:88px;min-height:88px;aspect-ratio:auto;overflow:hidden}
+.pm-compact-card .wf-body{min-height:0;overflow:hidden;box-sizing:border-box}
+.pm-compact-card .wf-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pm-compact-card .wf-io{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm-compact-card .wf-foot{height:48px;box-sizing:border-box;margin-top:0;align-self:end}
 .pm-template-badge{position:absolute;top:8px;right:8px;background:var(--purple);color:#fff;font-size:9px;padding:2px 6px;border-radius:4px}
 .pm-run-steps{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;overflow-y:hidden;width:100%;padding:8px 0 16px;align-items:stretch}
 .pm-run-step{flex:1 0 220px;min-width:220px;min-height:100px}
@@ -1653,13 +1658,15 @@ async function pmLoadWorkflows(){
         var tr=await fetch('/api/canvas/templates').then(r=>r.json());
         var ts=(tr&&tr.templates)||[];
         ts.forEach(function(t){
-          cards.push('<div class="wf-card pm-template-card" style="cursor:pointer;position:relative" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
+          cards.push('<div class="wf-card pm-compact-card pm-template-card" style="cursor:pointer;position:relative" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
             '<div class="pm-template-badge">系统模板</div>'+
             '<div class="wf-header"><strong>'+t.name+'</strong></div>'+
             '<div class="wf-preview"><div class="wf-preview-flow"><div style="color:#a0a3c8;font-size:12px">'+(t.node_count||0)+' 个节点</div></div></div>'+
             '<div class="wf-body">'+
               '<div class="wf-desc" style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:4px">'+(t.description||'')+'</div>'+
-              '<div style="font-size:11px;color:var(--purple);font-weight:600">→ 开始制作</div>'+
+            '</div>'+
+            '<div class="wf-foot">'+
+              '<button class="wf-btn-start" style="width:100%">开始制作</button>'+
             '</div>'+
           '</div>');
         });
@@ -1749,7 +1756,7 @@ function _renderWfCard(w){
     menuHTML+='</div>';
     menuBtn='<div style="position:relative"><button class="wf-more-btn" onclick="event.stopPropagation();pmToggleWfMenu(\''+w.workflow_id+'\')">⋯</button>'+menuHTML+'</div>';
   }
-  var html='<div class="wf-card" onclick="pmShowWorkflowDetail(\''+w.workflow_id+'\')">'+
+  var html='<div class="wf-card pm-compact-card" onclick="pmShowWorkflowDetail(\''+w.workflow_id+'\')">'+
     '<div class="wf-header">'+
       '<div class="wf-title">'+(w.name||'未命名工作流')+'</div>'+
       menuBtn+
