@@ -1,7 +1,7 @@
 {
   "name": "fission-studio",
-  "version": "1.0.4",
-  "description": "fission studio 鈥?AI 瑙嗛瑁傚彉骞冲彴",
+  "version": "1.0.1",
+  "description": "fission studio — AI 视频裂变平台",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -35,24 +35,56 @@
       {
         "from": "../dist/fission-backend",
         "to": "fission-backend"
-      },
-      {
-        "from": "resources/ffmpeg",
-        "to": "ffmpeg"
       }
     ],
     "win": {
-      "target": [
-        "nsis"
-      ],
+      "target": ["nsis"],
       "icon": "resources/icon.ico",
-      "artifactName": "FissionStudio-Setup-${version}.exe"
+      "extraResources": [
+        {
+          "from": "resources/ffmpeg",
+          "to": "ffmpeg"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        }
+      ],
+      "category": "public.app-category.video",
+      "icon": "resources/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": null,
+      "entitlementsInherit": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Fission Studio 需要访问麦克风以进行语音识别。",
+        "NSCameraUsageDescription": "Fission Studio 需要访问摄像头以采集产品图片。"
+      }
+    },
+    "dmg": {
+      "title": "Fission Studio Installer",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     },
     "publish": {
       "provider": "generic",
