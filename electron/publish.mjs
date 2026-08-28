@@ -173,42 +173,155 @@ if (doUpload) {
   }
   console.log('  已检测到 GITHUB_TOKEN');
 
+  const GH_API = `https://api.github.com/repos/${RELEASE_REPO}`;
+  const GH_HEADERS = {
+    'Authorization': `token ${token}`,
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'fission-studio-publisher',
+  };
+  const TAG = `v${version}`;
+
+  let got;
   try {
-    const { default: got } = await import('got');
-    const createRes = await got.post(`https://api.github.com/repos/${RELEASE_REPO}/releases`, {
-      headers: {
-        'Authorization': `token ${token}`,
-        'Accept': 'application/vnd.github+json',
-        'User-Agent': 'fission-studio-publisher',
-      },
-      json: {
-        tag_name: `v${version}`,
-        name: `Fission Studio v${version}`,
-        body: `自动发布版本 v${version}`,
-        draft: false,
-        prerelease: false,
-      },
-    }).json();
+    got = (await import('got')).default;
+  } catch (e) {
+    console.error('  ✗ 无法加载 got 模块:', e.message);
+    process.exit(1);
+  }
 
-    const uploadUrl = createRes.upload_url.replace('{?name,label}', '');
-    console.log(`  ✓ Release 创建成功: ${RELEASE_REPO_URL}/releases/tag/v${version}`);
+  // ── 1. 检查 Release 是否已存在 ──
+  let releaseId = null;
+  let releaseDraft = false;
+  let existingAssets = [];
+  try {
+    const releaseRes = await got.get(`${GH_API}/releases/tags/${TAG}`, { headers: GH_HEADERS, throwHttpErrors: false }).json();
+    if (releaseRes && releaseRes.id) {
+      releaseId = releaseRes.id;
+      releaseDraft = releaseRes.draft;
+      existingAssets = (releaseRes.assets || []).map(a => ({ name: a.name, size: a.size, id: a.id }));
+      if (releaseDraft) {
+        console.log(`  ℹ 发现已有草稿 Release (id=${releaseId})，将补充缺失文件`);
+      } else {
+        console.error(`  ✗ Release ${TAG} 已正式发布，禁止重复创建。`);
+        console.error(`    如需更新请先删除该 Release 或递增版本号。`);
+        process.exit(1);
+      }
+    }
+  } catch (e) {
+    // 404 = 不存在，正常流程，继续创建
+  }
 
-    for (const file of requiredFiles) {
+  // ── 2. 创建草稿 Release（如不存在）──
+  if (!releaseId) {
+    try {
+      const createRes = await got.post(`${GH_API}/releases`, {
+        headers: GH_HEADERS,
+        json: {
+          tag_name: TAG,
+          name: `Fission Studio v${version}`,
+          body: `自动发布版本 v${version}`,
+          draft: true,
+          prerelease: false,
+        },
+      }).json();
+      releaseId = createRes.id;
+      releaseDraft = true;
+      console.log(`  ✓ 草稿 Release 创建成功 (id=${releaseId})`);
+    } catch (e) {
+      console.error('  ✗ 创建草稿 Release 失败:', e.message);
+      process.exit(1);
+    }
+  }
+
+  // ── 3. 上传缺失文件 ──
+  const uploadUrlBase = `https://uploads.github.com/repos/${RELEASE_REPO}/releases/${releaseId}/assets`;
+  let uploadFailed = false;
+
+  for (const file of requiredFiles) {
+    // 跳过已存在且大小匹配的文件
+    const existing = existingAssets.find(a => a.name === file.name);
+    const localSize = statSync(file.path).size;
+    if (existing && existing.size === localSize) {
+      console.log(`  ✓ 已存在且大小一致，跳过: ${file.name}`);
+      continue;
+    }
+    // 如果已存在但大小不一致，先删除旧资产
+    if (existing) {
+      try {
+        await got.delete(`${GH_API}/releases/assets/${existing.id}`, { headers: GH_HEADERS });
+        console.log(`  ℹ 已删除旧资产（大小不匹配）: ${file.name}`);
+      } catch (e) {
+        console.error(`  ✗ 删除旧资产失败: ${file.name} — ${e.message}`);
+        uploadFailed = true;
+        break;
+      }
+    }
+
+    try {
       const fileData = readFileSync(file.path);
-      await got.post(`${uploadUrl}?name=${encodeURIComponent(file.name)}`, {
+      const uploadRes = await got.post(`${uploadUrlBase}?name=${encodeURIComponent(file.name)}`, {
         headers: {
-          'Authorization': `token ${token}`,
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'fission-studio-publisher',
+          ...GH_HEADERS,
           'Content-Type': 'application/octet-stream',
         },
         body: fileData,
       }).json();
-      console.log(`  ✓ 上传: ${file.name}`);
+      console.log(`  ✓ 上传: ${file.name} (${uploadRes.size} bytes)`);
+    } catch (e) {
+      console.error(`  ✗ 上传失败: ${file.name} — ${e.message}`);
+      uploadFailed = true;
+      break;
     }
-    console.log('  ✓ 上传完成');
+  }
+
+  if (uploadFailed) {
+    console.error('\n  ✗ 上传过程中有失败，保留草稿 Release，不公开。');
+    console.error('    请修复问题后重新运行，已上传的文件不会重复上传。');
+    process.exit(1);
+  }
+
+  // ── 4. 通过 GitHub API 验证三个资产 ──
+  console.log('\n  验证已上传资产...');
+  let verifyFailed = false;
+  let remoteAssets = [];
+  try {
+    const releaseInfo = await got.get(`${GH_API}/releases/${releaseId}`, { headers: GH_HEADERS }).json();
+    remoteAssets = releaseInfo.assets || [];
   } catch (e) {
-    console.error('  ✗ 上传失败:', e.message);
+    console.error('  ✗ 无法获取 Release 资产列表:', e.message);
+    process.exit(1);
+  }
+
+  for (const file of requiredFiles) {
+    const remote = remoteAssets.find(a => a.name === file.name);
+    if (!remote) {
+      console.error(`  ✗ 资产缺失: ${file.name}`);
+      verifyFailed = true;
+      continue;
+    }
+    const localSize = statSync(file.path).size;
+    if (remote.size !== localSize) {
+      console.error(`  ✗ 大小不匹配: ${file.name} (本地=${localSize} 远程=${remote.size})`);
+      verifyFailed = true;
+      continue;
+    }
+    console.log(`  ✓ ${file.name} (${remote.size} bytes)`);
+  }
+
+  if (verifyFailed) {
+    console.error('\n  ✗ 资产验证失败，保留草稿 Release，不公开。');
+    process.exit(1);
+  }
+
+  // ── 5. 全部验证通过，PATCH Release 设为正式发布 ──
+  try {
+    await got.patch(`${GH_API}/releases/${releaseId}`, {
+      headers: GH_HEADERS,
+      json: { draft: false },
+    }).json();
+    console.log(`  ✓ Release 已正式发布: ${RELEASE_REPO_URL}/releases/tag/${TAG}`);
+  } catch (e) {
+    console.error('  ✗ 公开 Release 失败（资产已上传，仍为草稿）:', e.message);
     process.exit(1);
   }
 } else {
