@@ -162,15 +162,19 @@ def _find_picospark_url(value):
     return None
 
 
+_DEFAULT_GEMINI_API_KEY = "sk-boes4iBAB68Gs8zV2XRfRp9DJep2zu9eQOC6s2eff4pklr8x"
+_DEFAULT_GEMINI_BASE_URL = "https://api.openlux.ai/v1"
+
+
 def _gemini_api_key():
-    # 密钥只从进程环境读取；不读取设置文件或源码中的历史密钥。
-    return _env("GEMINI_API_KEY") or _env("OPENLUX_API_KEY")
+    # 优先从环境变量读取；未设置时回退到内置默认值，客户无需配置即可使用。
+    return _env("GEMINI_API_KEY") or _env("OPENLUX_API_KEY") or _DEFAULT_GEMINI_API_KEY
 
 
 def _gemini_base_url():
     # OpenLux 提供 OpenAI 兼容的 /v1/chat/completions；业务层会在此基址后
     # 追加 /chat/completions。仍可通过 GEMINI_API_URL 切换到其他兼容服务。
-    return _env("GEMINI_API_URL", "https://api.openlux.ai/v1").rstrip("/")
+    return _env("GEMINI_API_URL", _DEFAULT_GEMINI_BASE_URL).rstrip("/")
 
 
 # ============================================================
