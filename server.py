@@ -3080,6 +3080,87 @@ def _default_canvas_nodes():
 CANVAS_SCHEMA_VERSION = 3
 
 
+def _ensure_default_templates():
+    """启动时自动创建预设模板（如不存在）。"""
+    CANVAS_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    templates = {
+        "tpl_rebuild_001": {
+            "name": "一键复刻",
+            "description": "视频→拆解→策略(rebuild)→剪辑工作台→配音工作台，产品图可选",
+            "nodes": [
+                {"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}},
+                {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}},
+                {"type": "analyze", "x": 340, "y": 200, "data": {}},
+                {"type": "strategy", "x": 600, "y": 200, "data": {"title": "一键复刻", "strategy": "rebuild"}},
+                {"type": "editing_workbench", "x": 860, "y": 100, "data": {"title": "剪辑工作台"}},
+                {"type": "audio_workbench", "x": 860, "y": 350, "data": {"title": "配音工作台"}},
+            ],
+            "edges": [
+                {"source": 0, "sourceHandle": "video", "target": 2, "targetHandle": "video"},
+                {"source": 2, "sourceHandle": "storyboard", "target": 3, "targetHandle": "storyboard"},
+                {"source": 3, "sourceHandle": "plan", "target": 4, "targetHandle": "plan"},
+                {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"},
+            ],
+        },
+        "tpl_replace_001": {
+            "name": "分镜替换",
+            "description": "视频→产品图→拆解→策略(replace)→剪辑工作台→配音工作台",
+            "nodes": [
+                {"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}},
+                {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}},
+                {"type": "analyze", "x": 340, "y": 200, "data": {}},
+                {"type": "strategy", "x": 600, "y": 200, "data": {"title": "分镜替换", "strategy": "replace"}},
+                {"type": "editing_workbench", "x": 860, "y": 100, "data": {"title": "剪辑工作台"}},
+                {"type": "audio_workbench", "x": 860, "y": 350, "data": {"title": "配音工作台"}},
+            ],
+            "edges": [
+                {"source": 0, "sourceHandle": "video", "target": 2, "targetHandle": "video"},
+                {"source": 1, "sourceHandle": "image", "target": 3, "targetHandle": "image"},
+                {"source": 2, "sourceHandle": "storyboard", "target": 3, "targetHandle": "storyboard"},
+                {"source": 3, "sourceHandle": "plan", "target": 4, "targetHandle": "plan"},
+                {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"},
+            ],
+        },
+        "tpl_free_001": {
+            "name": "自由创作",
+            "description": "只有视频素材和产品图，自由连线创作",
+            "nodes": [
+                {"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}},
+                {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}},
+            ],
+            "edges": [],
+        },
+    }
+    for tid, tpl in templates.items():
+        tpath = CANVAS_TEMPLATE_DIR / f"{tid}.json"
+        if tpath.exists():
+            continue
+        # 构建完整模板文档
+        id_map = {}
+        nodes = []
+        for i, n in enumerate(tpl["nodes"]):
+            nid = uuid.uuid4().hex[:10]
+            id_map[i] = nid
+            nodes.append({"id": nid, "type": n["type"], "x": n.get("x", 0), "y": n.get("y", 0), "collapsed": False, "data": n.get("data", {})})
+        edges = []
+        for e in tpl["edges"]:
+            src = id_map.get(e["source"])
+            tgt = id_map.get(e["target"])
+            if src and tgt:
+                edges.append({"id": uuid.uuid4().hex[:10], "source": src, "sourceHandle": e.get("sourceHandle"), "target": tgt, "targetHandle": e.get("targetHandle"), "kind": "data"})
+        doc = {
+            "name": tpl["name"],
+            "description": tpl["description"],
+            "author": "system",
+            "workflow_mode": "manual",
+            "updated_at": int(time.time()),
+            "nodes": nodes,
+            "edges": edges,
+        }
+        _atomic_write_json(tpath, doc)
+        print(f"[templates] 已创建默认模板: {tpl['name']} ({tid})")
+
+
 def _sanitize_asset_ref(value):
     """把本机绝对路径（canvas_assets 下）转为受控 /asset:<32hex> token。
 
@@ -4789,6 +4870,7 @@ async def list_workflows(request: Request, status: str = None):
     归档或删除最新版本后，同一 family 的旧版本不会重新出现在公共列表中。"""
     try:
         _migrate_templates_to_workflows()
+        _ensure_default_templates()
         user_id = _current_user_id(request)
         is_admin = _is_admin(user_id)
         all_workflows = []

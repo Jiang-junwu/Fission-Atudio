@@ -492,6 +492,11 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
     <!-- ====== 页面：项目管理 ====== -->
     <div class="page" data-page="projects">
       <div id="pmContainer" style="width:100%;box-sizing:border-box;padding:0 4px">
+        <!-- 模板选择区 -->
+        <div id="pmTemplateArea" style="margin-bottom:20px">
+          <div style="font-size:14px;font-weight:700;margin-bottom:10px">从模板创建新画布</div>
+          <div id="pmTemplateGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px"></div>
+        </div>
         <!-- 顶部标签 -->
         <div style="display:flex;gap:0;border-bottom:2px solid var(--line);margin-bottom:16px">
           <button class="cv-tb-btn" id="pmTabWorkflows" style="border-radius:8px 8px 0 0;border-bottom:3px solid var(--purple);background:var(--soft);color:var(--text);padding:10px 24px;font-size:14px">团队自动化</button>
@@ -1583,8 +1588,37 @@ let pmRunPollTimer=null;
 let pmWfStatusFilter='published';
 
 window.loadProjectManagementPage=async function(){
+  pmLoadTemplates();
   pmSwitchTab('workflows');
 };
+
+async function pmLoadTemplates(){
+  var grid=document.getElementById('pmTemplateGrid'); if(!grid) return;
+  grid.innerHTML='<div style="color:var(--muted);font-size:12px">加载中…</div>';
+  try{
+    var r=await fetch('/api/canvas/templates').then(r=>r.json());
+    var ts=(r&&r.templates)||[];
+    if(!ts.length){ grid.innerHTML='<div style="color:var(--muted);font-size:12px">暂无模板</div>'; return; }
+    grid.innerHTML=ts.map(function(t){
+      return '<div style="border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;transition:.2s;background:#fff" onmouseover="this.style.borderColor=\'var(--purple)\';this.style.boxShadow=\'0 4px 12px rgba(105,85,245,.1)\'" onmouseout="this.style.borderColor=\'var(--line)\';this.style.boxShadow=\'none\'" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
+        '<div style="font-size:13px;font-weight:700;margin-bottom:4px">'+t.name+'</div>'+
+        '<div style="font-size:11px;color:var(--muted);line-height:1.5">'+(t.description||'')+'</div>'+
+        '<div style="font-size:10px;color:var(--muted);margin-top:8px">'+t.node_count+' 个节点</div>'+
+      '</div>';
+    }).join('');
+  }catch(e){ grid.innerHTML='<div style="color:#e74c3c;font-size:12px">加载失败</div>'; }
+}
+
+async function pmCreateFromTemplate(tid,tname){
+  try{
+    var f=new FormData(); f.append('name',tname); f.append('template_id',tid);
+    var r=await fetch('/api/canvas/projects',{method:'POST',body:f}).then(r=>r.json());
+    if(r&&r.status==='ok'&&r.project){
+      toast('已创建画布：'+tname,'ok');
+      document.querySelector('.nav button[data-page="overview"]').click();
+    } else { toast((r&&r.message)||'创建失败','error'); }
+  }catch(e){ toast('创建异常：'+e.message,'error'); }
+}
 
 function pmSwitchTab(tab){
   pmCurrentTab=tab;
