@@ -1,0 +1,1 @@
+        cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:12px;padding:6px 14px;border-color:#7ee3b8;color:#7ee3b8" onclick="pmExecuteStep(\''+rid+'\',\''+s.step_id+'\')">'+btnLabel+'</button></div>';
