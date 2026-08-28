@@ -4664,26 +4664,64 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
             if submit_result.get("status") != "ok":
                 return {"status": "failed", "result": None, "error": submit_result.get("error", "提交失败")}
             task_id = submit_result.get("taskId", "")
-            import time as _time
-            for _ in range(120):
-                _time.sleep(5)
-                poll_result = provider.poll(task_id)
-                if poll_result.get("status") == "completed":
-                    video_url = poll_result.get("video_url", "")
-                    asset_id = uuid.uuid4().hex
-                    save_dir = CANVAS_ASSET_DIR / "videos"
-                    save_dir.mkdir(parents=True, exist_ok=True)
-                    save_path = save_dir / f"{asset_id}.mp4"
-                    provider.download(video_url, str(save_path))
-                    relative = save_path.relative_to(OUTPUT_DIR.resolve())
-                    local_url = "/output/" + "/".join(relative.parts)
-                    _wf_register_asset(run_doc, step_id, asset_id, "video", "generated_video",
-                                       "自由生成视频", local_url,
-                                       provenance_key=f"free_gen:{asset_id}")
-                    return {"status": "completed", "result": _wf_asset_ref(asset_id, "video", "自由生成视频", local_url), "error": None}
-                elif poll_result.get("status") == "failed":
-                    return {"status": "failed", "result": None, "error": poll_result.get("error", "生成失败")}
-            return {"status": "failed", "result": None, "error": "轮询超时"}
+            import threading
+            def _bg_poll_free_video(run_id_bg, step_id_bg, task_id_bg, provider_bg):
+                import time as _time
+                for _ in range(120):
+                    _time.sleep(5)
+                    try:
+                        pr = provider_bg.poll(task_id_bg)
+                        if pr.get("status") == "completed":
+                            vurl = pr.get("video_url", "")
+                            aid = uuid.uuid4().hex
+                            sd = CANVAS_ASSET_DIR / "videos"
+                            sd.mkdir(parents=True, exist_ok=True)
+                            sp = sd / f"{aid}.mp4"
+                            provider_bg.download(vurl, str(sp))
+                            rel = sp.relative_to(OUTPUT_DIR.resolve())
+                            lurl = "/output/" + "/".join(rel.parts)
+                            with WORKFLOW_RUN_LOCK:
+                                d2 = _load_workflow_run(run_id_bg)
+                                if d2:
+                                    for s2 in d2.get('step_states') or []:
+                                        if s2.get('step_id') == step_id_bg:
+                                            s2["status"] = "completed"
+                                            s2["completed_at"] = int(time.time())
+                                            s2["result"] = _wf_asset_ref(aid, "video", "自由生成视频", lurl)
+                                            s2["error"] = None
+                                            break
+                                    _wf_register_asset(d2, step_id_bg, aid, 'video', 'generated_video', '自由生成视频', lurl, provenance_key=f'free_gen:{aid}')
+                                    _update_run_status_after_step(d2)
+                                    d2["updated_at"] = int(time.time())
+                                    _save_workflow_run(run_id_bg, d2)
+                            return
+                        elif pr.get("status") == "failed":
+                            with WORKFLOW_RUN_LOCK:
+                                d2 = _load_workflow_run(run_id_bg)
+                                if d2:
+                                    for s2 in d2.get('step_states') or []:
+                                        if s2.get('step_id') == step_id_bg:
+                                            s2["status"] = "failed"
+                                            s2["error"] = pr.get("error", "生成失败")
+                                            break
+                                    d2["updated_at"] = int(time.time())
+                                    _save_workflow_run(run_id_bg, d2)
+                            return
+                    except Exception:
+                        pass
+                with WORKFLOW_RUN_LOCK:
+                    d2 = _load_workflow_run(run_id_bg)
+                    if d2:
+                        for s2 in d2.get('step_states') or []:
+                            if s2.get('step_id') == step_id_bg:
+                                s2["status"] = "failed"
+                                s2["error"] = "轮询超时"
+                                break
+                        d2["updated_at"] = int(time.time())
+                        _save_workflow_run(run_id_bg, d2)
+            run_id_bg = run_doc.get('run_id', '')
+            threading.Thread(target=_bg_poll_free_video, args=(run_id_bg, step_id, task_id, provider), daemon=True, name=f'free-gen-{run_id_bg}').start()
+            return {"status": "running", "result": None, "error": None}
         except Exception as e:
             return {"status": "failed", "result": None, "error": f"生成异常：{e}"}
 
@@ -4831,8 +4869,13 @@ def _update_run_status_after_step(doc):
             doc["status"] = "failed"
         return
     if workflow_mode == "manual":
+        found_done = False
         for s in step_states:
-            if s.get("status") == "pending":
+            st = s.get("status", "pending")
+            if st in ("completed", "skipped", "ready", "running", "waiting_input"):
+                found_done = True
+                continue
+            if st == "pending" and found_done:
                 s["status"] = "ready"
                 break
 
@@ -4871,10 +4914,19 @@ def _perform_step_execution(run_id, step_id):
         executed_step = None
         for s in doc.get("step_states") or []:
             if s.get("step_id") == step_id:
-                s["status"] = result.get("status", "failed")
-                s["completed_at"] = int(time.time())
-                s["result"] = result.get("result")
-                s["error"] = result.get("error")
+                result_status = result.get("status", "failed")
+                if result_status == "waiting_input":
+                    s["status"] = "waiting_input"
+                    s["error"] = result.get("error")
+                    s["result"] = None
+                elif result_status == "running":
+                    s["status"] = "running"
+                    s["error"] = None
+                else:
+                    s["status"] = result_status
+                    s["completed_at"] = int(time.time())
+                    s["result"] = result.get("result")
+                    s["error"] = result.get("error")
                 executed_step = dict(s)
                 # Registration handled inside _real_execute_step via _wf_register_asset
                 break
@@ -5150,6 +5202,16 @@ async def get_workflow_run(run_id: str, request: Request):
             return {"status": "not_found", "message": "运行不存在"}
         if doc.get("owner_id") != _current_user_id(request):
             return {"status": "forbidden", "message": "无权访问此运行"}
+        # 恢复卡住的 running
+        if doc.get("status") == "running":
+            any_running = any(s.get('status') == 'running' for s in doc.get('step_states') or [])
+            if not any_running:
+                for s in doc.get('step_states') or []:
+                    if s.get('status') not in ('completed', 'skipped', 'failed'):
+                        s["status"] = "pending"
+                        s["error"] = None
+                        break
+                doc["status"] = "created"
         output_assets = []
         for s in doc.get("step_states") or []:
             r = s.get("result")
@@ -5210,6 +5272,8 @@ async def execute_workflow_step(run_id: str, step_id: str, request: Request):
             return {"status": "not_found", "message": "运行不存在"}
         if doc.get("owner_id") != _current_user_id(request):
             return {"status": "forbidden", "message": "无权操作此运行"}
+        if doc.get("status") == "created":
+            return {"status": "error", "message": "请先点击开始执行"}
         ok, step_or_error, run_summary = _perform_step_execution(run_id, step_id)
         if not ok:
             return {"status": "error", "message": step_or_error}
