@@ -25,14 +25,14 @@ import requests
 
 # chat/completions 共用请求路径的瞬时故障重试（Gemini）。
 # providers 仅在函数内部惰性 import engine，此处顶层 import providers 不会形成循环。
-from modules.providers import _chat_completions_post_with_retry
+from modules.providers import _chat_completions_post_with_retry, _gemini_api_key
 
 
 # ============================================================
 # 配置
 # ============================================================
 GEMINI_BASE_URL = os.getenv("GEMINI_API_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("OPENLUX_API_KEY", "")
+GEMINI_API_KEY = _gemini_api_key()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 

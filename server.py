@@ -2343,6 +2343,36 @@ def _settings_mask_key(key):
     return key[:4] + "***" + key[-4:]
 
 
+
+
+
+def _ffmpeg_status(path_hint: str):
+    """检查 FFmpeg 是否真的可执行：路径是否存在 + spawn -version 能成功返回。
+    修复装机版 NSIS 解压失败/被杀毒拦截导致文件存在但 size=0 或缺 DLL 的情况。"""
+    import subprocess
+    exe = (path_hint or "").strip() or shutil.which("ffmpeg") or ""
+    if not exe:
+        return {"available": False, "path": "", "reason": "未配置 FFMPEG_PATH，且 PATH 中无 ffmpeg"}
+    p = Path(exe)
+    if not p.is_file():
+        return {"available": False, "path": exe, "reason": "FFmpeg 文件不存在：" + exe}
+    try:
+        if p.stat().st_size < 1024 * 1024:
+            return {"available": False, "path": exe, "reason": "FFmpeg 文件异常（" + str(p.stat().st_size) + " 字节），请重新安装"}
+    except Exception as stat_err:
+        return {"available": False, "path": exe, "reason": "FFmpeg 文件不可读：" + str(stat_err)}
+    try:
+        proc = subprocess.run([exe, "-version"], capture_output=True, timeout=3)
+        if proc.returncode != 0:
+            err = proc.stderr.decode("utf-8", "replace")[:120]
+            return {"available": False, "path": exe, "reason": "FFmpeg 启动失败：" + err}
+    except subprocess.TimeoutExpired:
+        return {"available": False, "path": exe, "reason": "FFmpeg 启动超时（可能缺 MSVC 运行时）"}
+    except Exception as run_err:
+        return {"available": False, "path": exe, "reason": "FFmpeg 无法执行：" + str(run_err)}
+    return {"available": True, "path": exe, "reason": ""}
+
+
 @app.get("/api/settings")
 async def get_settings():
     try:
@@ -2378,10 +2408,7 @@ async def get_settings():
                 "image": pico_img,
                 "video": pico_vid,
             },
-            "ffmpeg": {
-                "path": ffmpeg_path or "",
-                "available": bool(shutil.which("ffmpeg") or ffmpeg_path),
-            },
+            "ffmpeg": _ffmpeg_status(ffmpeg_path),
             "video_params": {
                 "max_polls": max_polls,
                 "deadline_seconds": deadline,
