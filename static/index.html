@@ -1902,6 +1902,9 @@ async function pmShowRunDetail(rid){
   // 如果运行还在进行中，轮询
   pmRunPollTimer=setInterval(async function(){
     if(!pmCurrentRunId||pmCurrentRunId!==rid){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; return; }
+    var cur=await fetch('/api/workflows/runs/'+rid).then(r=>r.json()).catch(function(){return null;});
+    if(!cur||!cur.run){ return; }
+    if(cur.run.status==='created'||cur.run.status==='completed'||cur.run.status==='failed'){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; return; }
     await pmRenderRunDetail(rid,true);
   },3000);
 }
