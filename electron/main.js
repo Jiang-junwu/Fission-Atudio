@@ -187,11 +187,21 @@ function startBackend() {
   }
 
   // 环境变量
+  // ffmpeg 路径处理：
+  //   - Windows：随附在 resources/ffmpeg/ 下（ffmpeg.exe / ffprobe.exe），设置 FFMPEG_PATH/FFPROBE_PATH
+  //   - macOS：不随附（homebrew 版动态库依赖 /opt/homebrew，换机不可用），依赖系统 PATH 中的 ffmpeg
+  //           用户需自行 `brew install ffmpeg`（安装说明会提示）
+  const isMac = process.platform === 'darwin';
+  const isWin = process.platform === 'win32';
   const ffmpegDir = app.isPackaged
     ? path.join(process.resourcesPath, 'ffmpeg')
     : path.join(__dirname, 'resources', 'ffmpeg');
-  const ffmpegExe = path.join(ffmpegDir, 'ffmpeg.exe');
-  const ffprobeExe = path.join(ffmpegDir, 'ffprobe.exe');
+  const ffmpegExe = isWin
+    ? path.join(ffmpegDir, 'ffmpeg.exe')
+    : path.join(ffmpegDir, 'ffmpeg');
+  const ffprobeExe = isWin
+    ? path.join(ffmpegDir, 'ffprobe.exe')
+    : path.join(ffmpegDir, 'ffprobe');
 
   const env = {
     ...process.env,
@@ -202,51 +212,64 @@ function startBackend() {
     PYTHONPATH: path.join(projectDir),
   };
 
-  // 设置 ffmpeg 路径（如果随附的 ffmpeg 存在）
+  // 设置 ffmpeg 路径（仅当随附的 ffmpeg 存在时；Mac 下通常不随附，依赖系统 PATH）
   if (fs.existsSync(ffmpegExe)) {
     env.FFMPEG_PATH = ffmpegExe;
     env.FFPROBE_PATH = ffprobeExe;
-    // 把 ffmpeg 目录加到 PATH，让 shutil.which 也能找到
     env.PATH = ffmpegDir + path.delimiter + (env.PATH || '');
   }
 
   // Python 可执行文件路径
-  // 优先用系统 Python + 项目目录代码（开发模式，改完即生效）
-  // 回退到 PyInstaller exe（正式发布）
+  // Mac：优先用 PyInstaller 打包的 fission-backend（resources/fission-backend/fission-backend）
+  // Windows：优先用系统 Python + 项目源码（开发模式），回退到 PyInstaller exe
   let pythonExe;
   let pythonArgs;
 
-  // 尝试找到可用的系统 Python（用完整路径，避免 PATH 问题）
-  const pythonCandidates = [
-    process.env.PYTHON_EXE,
-    'C:\\Users\\EDY\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe',
-    'C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\python3.12.exe',
-    'python',
-    'python3',
-  ].filter(Boolean);
-
-  let foundSystemPython = null;
-  for (const candidate of pythonCandidates) {
-    try {
-      execSync(`"${candidate}" --version`, { stdio: 'pipe', timeout: 5000 });
-      foundSystemPython = candidate;
-      break;
-    } catch (e) {
-      continue;
+  if (isMac) {
+    if (app.isPackaged) {
+      // 打包模式：用 PyInstaller 产物
+      pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend');
+      pythonArgs = [];
+      console.log('[backend] macOS 打包模式：使用 PyInstaller 产物');
+    } else {
+      // 开发模式：用系统 python3 + 项目源码
+      pythonExe = 'python3';
+      pythonArgs = ['server.py'];
+      console.log('[backend] macOS 开发模式：使用系统 python3');
     }
-  }
-
-  if (foundSystemPython) {
-    pythonExe = foundSystemPython;
-    pythonArgs = ['server.py'];
-    console.log('[backend] 使用系统 Python:', pythonExe);
-  } else if (app.isPackaged) {
-    pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
-    pythonArgs = [];
-    console.log('[backend] 使用 PyInstaller exe（正式模式）');
   } else {
-    pythonExe = 'python';
-    pythonArgs = ['server.py'];
+    // Windows 逻辑（保持原样）
+    const pythonCandidates = [
+      process.env.PYTHON_EXE,
+      'C:\\Users\\EDY\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe',
+      'C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\python3.12.exe',
+      'python',
+      'python3',
+    ].filter(Boolean);
+
+    let foundSystemPython = null;
+    for (const candidate of pythonCandidates) {
+      try {
+        execSync(`"${candidate}" --version`, { stdio: 'pipe', timeout: 5000 });
+        foundSystemPython = candidate;
+        break;
+      } catch (e) {
+        continue;
+      }
+    }
+
+    if (foundSystemPython) {
+      pythonExe = foundSystemPython;
+      pythonArgs = ['server.py'];
+      console.log('[backend] Windows 使用系统 Python:', pythonExe);
+    } else if (app.isPackaged) {
+      pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
+      pythonArgs = [];
+      console.log('[backend] Windows 使用 PyInstaller exe');
+    } else {
+      pythonExe = 'python';
+      pythonArgs = ['server.py'];
+    }
   }
 
   backendProcess = spawn(pythonExe, pythonArgs, {
