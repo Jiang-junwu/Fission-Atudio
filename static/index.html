@@ -306,6 +306,8 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 /* ====== 工作流卡片网格 ====== */
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,320px));gap:16px;align-items:stretch;width:100%;padding:0 0 20px}
 .pm-template-badge{position:absolute;top:8px;right:8px;background:var(--purple);color:#fff;font-size:9px;padding:2px 6px;border-radius:4px}
+.pm-template-card{min-height:auto!important;height:250px!important;max-height:250px!important}
+.pm-template-card .wf-preview{height:60px!important;min-height:60px!important;flex:0 0 60px!important}
 .pm-run-steps{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;overflow-y:hidden;width:100%;padding:8px 0 16px;align-items:stretch}
 .pm-run-step{flex:1 0 220px;min-width:220px;min-height:100px}
 @media(max-width:768px){.wf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -2103,6 +2105,15 @@ async function pmStartRun(rid){
     else { toast((r&&r.message)||'启动失败'); }
   }catch(e){ toast('启动失败：'+e.message); }
 }
+async function pmFreeGenerate(rid,stepId){
+  toast('正在提交生成任务…');
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid+'/free-generate',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ toast('生成任务已提交','ok'); pmRenderRunDetail(rid); pmShowRunDetail(rid); }
+    else { toast((r&&r.message)||'生成失败','error',5000); pmRenderRunDetail(rid); }
+  }catch(e){ toast('生成异常：'+e.message,'error'); pmRenderRunDetail(rid); }
+}
+
 async function pmExecuteStep(rid,stepId){
   try{
     var r=await fetch('/api/workflows/runs/'+rid+'/steps/'+stepId+'/execute',{method:'POST'}).then(r=>r.json());
@@ -2171,16 +2182,19 @@ async function pmLoadRuns(){
     var r=await fetch('/api/workflows/runs').then(r=>r.json());
     var runs=(r&&r.runs)||[];
     if(!runs.length){ el.innerHTML='<div style="text-align:center;color:var(--muted);padding:60px 0;font-size:14px">暂无运行记录</div>'; return; }
-    var statusColors={created:'#9ea2c4',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b'};
-    var statusLabels={created:'待启动',running:'执行中',completed:'已完成',failed:'失败'};
+    var statusColors={created:'#9ea2c4',pending:'#9ea2c4',waiting_input:'#f0c674',ready:'#f0c674',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b'};
+    var statusLabels={created:'待填写',pending:'未开始',waiting_input:'等待输入',ready:'可生成',running:'生成中',completed:'已完成',failed:'失败'};
     el.innerHTML='<div class="grid-2">'+runs.map(run=>{
       var ts=run.created_at?new Date(run.created_at*1000).toLocaleString('zh-CN'):'';
+      var wfName=run.workflow_name||'';
+      var stage=run.current_stage?(' · '+run.current_stage):'';
       return '<div class="task-item" style="cursor:pointer" onclick="pmShowRunDetail(\''+run.run_id+'\')">'+
         '<div style="display:flex;justify-content:space-between;align-items:center">'+
-        '<strong>运行 #'+run.run_id.slice(0,8)+'</strong>'+
+        '<strong>'+(wfName||'运行')+' #'+run.run_id.slice(0,8)+'</strong>'+
         '<span class="tag" style="color:'+(statusColors[run.status]||'#9ea2c4')+';background:var(--soft)">'+(statusLabels[run.status]||run.status)+'</span>'+
         '</div>'+
-        '<small>'+ts+' · v'+(run.workflow_version||1)+'</small>'+
+        '<small>'+ts+stage+' · v'+(run.workflow_version||1)+'</small>'+
+        '<div style="margin-top:6px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 12px" onclick="event.stopPropagation();pmShowRunDetail(\''+run.run_id+'\')">继续制作</button></div>'+
         '</div>';
     }).join('')+'</div>';
   }catch(e){ el.innerHTML='<div style="color:#e74c3c;padding:20px;font-size:13px">加载失败：'+e.message+'</div>'; }

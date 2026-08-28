@@ -4231,6 +4231,23 @@ def _workflow_summary(workflow_id, doc, user_id=None):
 
 
 def _workflow_run_summary(run_id, doc):
+    # 恢复卡住的 running
+    if doc.get("status") == "running":
+        any_running = any(s.get("status") == "running" for s in doc.get("step_states") or [])
+        if not any_running:
+            for s in doc.get("step_states") or []:
+                if s.get("status") not in ("completed", "skipped", "failed"):
+                    s["status"] = "pending"
+                    s["error"] = None
+                    break
+            doc["status"] = "created"
+            _save_workflow_run(run_id, doc)
+    # 当前阶段
+    current_stage = ""
+    for s in doc.get("step_states") or []:
+        if s.get("status") not in ("completed", "skipped"):
+            current_stage = s.get("label", "")
+            break
     return {
         "run_id": run_id,
         "workflow_id": doc.get("workflow_id", ""),
@@ -4241,6 +4258,7 @@ def _workflow_run_summary(run_id, doc):
         "status": doc.get("status", "created"),
         "created_at": doc.get("created_at", 0),
         "updated_at": doc.get("updated_at", 0),
+        "current_stage": current_stage,
     }
 
 
@@ -4872,7 +4890,7 @@ def _update_run_status_after_step(doc):
         found_done = False
         for s in step_states:
             st = s.get("status", "pending")
-            if st in ("completed", "skipped", "ready", "running", "waiting_input"):
+            if st in ("completed", "skipped"):
                 found_done = True
                 continue
             if st == "pending" and found_done:
@@ -5272,8 +5290,18 @@ async def execute_workflow_step(run_id: str, step_id: str, request: Request):
             return {"status": "not_found", "message": "运行不存在"}
         if doc.get("owner_id") != _current_user_id(request):
             return {"status": "forbidden", "message": "无权操作此运行"}
+        # 自由创作允许 created 状态执行 free_generate（有独立校验）
+        is_free_create = any(s.get("node_type") == "free_generate" for s in doc.get("step_states") or [])
+        target_step = None
+        for s in doc.get("step_states") or []:
+            if s.get("step_id") == step_id:
+                target_step = s
+                break
         if doc.get("status") == "created":
-            return {"status": "error", "message": "请先点击开始执行"}
+            if is_free_create and target_step and target_step.get("node_type") == "free_generate":
+                pass  # 允许
+            else:
+                return {"status": "error", "message": "请先点击开始执行"}
         ok, step_or_error, run_summary = _perform_step_execution(run_id, step_id)
         if not ok:
             return {"status": "error", "message": step_or_error}
@@ -5363,11 +5391,6 @@ async def submit_workflow_input(
                 url = "/output/" + "/".join(relative.parts)
                 kind = "video" if is_video else "image"
                 material_type = "uploaded_video" if is_video else "uploaded_image"
-                # 幂等：检查同一 step_id 是否已有同类型输入
-                existing_inputs = doc.get("inputs") or []
-                for ei in existing_inputs:
-                    if ei.get("step_id") == step_id and ei.get("kind") == kind:
-                        return {"status": "ok", "input": ei}
                 input_entry["kind"] = kind
                 input_entry["material_type"] = material_type
                 input_entry["filename"] = file.filename
@@ -5398,7 +5421,27 @@ async def submit_workflow_input(
                 input_entry["duration"] = int(duration) if str(duration).isdigit() else 5
             else:
                 return {"status": "error", "message": "需要上传文件、输入提示词或选择已有素材"}
-            doc.setdefault("inputs", []).append(input_entry)
+            # upsert: 同 step_id + kind 只保留一个
+            inputs = doc.get("inputs") or []
+            inputs = [i for i in inputs if not (i.get("step_id") == step_id and i.get("kind") == input_entry.get("kind"))]
+            inputs.append(input_entry)
+            doc["inputs"] = inputs
+            # 更新对应步骤状态
+            for s in doc.get("step_states") or []:
+                if s.get("step_id") == step_id:
+                    if input_entry.get("kind") == "image":
+                        s["status"] = "completed"
+                        s["completed_at"] = int(time.time())
+                        s["result"] = {"asset_id": input_entry.get("asset_id",""), "kind": "image", "url": input_entry.get("url",""), "name": input_entry.get("filename","")}
+                        s["error"] = None
+                    elif input_entry.get("kind") == "text":
+                        s["status"] = "completed"
+                        s["completed_at"] = int(time.time())
+                        s["result"] = {"text": input_entry.get("text",""), "ratio": input_entry.get("ratio","9:16"), "duration": input_entry.get("duration",5), "kind": "text"}
+                        s["error"] = None
+                    break
+            # 解锁下游
+            _update_run_status_after_step(doc)
             doc["updated_at"] = int(time.time())
             _save_workflow_run(run_id, doc)
         return {"status": "ok", "input": input_entry}
