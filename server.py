@@ -3084,7 +3084,7 @@ def _ensure_default_templates():
     """启动时自动创建预设模板（如不存在）。"""
     CANVAS_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
     templates = {
-        "tpl_rebuild_001": {
+        "tplrebuild001": {
             "name": "一键复刻",
             "description": "视频→拆解→策略(rebuild)→剪辑工作台→配音工作台，产品图可选",
             "nodes": [
@@ -3102,7 +3102,7 @@ def _ensure_default_templates():
                 {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"},
             ],
         },
-        "tpl_replace_001": {
+        "tplreplace001": {
             "name": "分镜替换",
             "description": "视频→产品图→拆解→策略(replace)→剪辑工作台→配音工作台",
             "nodes": [
@@ -3121,7 +3121,7 @@ def _ensure_default_templates():
                 {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"},
             ],
         },
-        "tpl_free_001": {
+        "tplfree001": {
             "name": "自由创作",
             "description": "只有视频素材和产品图，自由连线创作",
             "nodes": [

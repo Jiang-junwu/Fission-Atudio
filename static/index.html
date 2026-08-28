@@ -1599,13 +1599,16 @@ async function pmLoadTemplates(){
     var r=await fetch('/api/canvas/templates').then(r=>r.json());
     var ts=(r&&r.templates)||[];
     if(!ts.length){ grid.innerHTML='<div style="color:var(--muted);font-size:12px">暂无模板</div>'; return; }
-    grid.innerHTML=ts.map(function(t){
-      return '<div style="border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;transition:.2s;background:#fff" onmouseover="this.style.borderColor=\'var(--purple)\';this.style.boxShadow=\'0 4px 12px rgba(105,85,245,.1)\'" onmouseout="this.style.borderColor=\'var(--line)\';this.style.boxShadow=\'none\'" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
-        '<div style="font-size:13px;font-weight:700;margin-bottom:4px">'+t.name+'</div>'+
-        '<div style="font-size:11px;color:var(--muted);line-height:1.5">'+(t.description||'')+'</div>'+
-        '<div style="font-size:10px;color:var(--muted);margin-top:8px">'+t.node_count+' 个节点</div>'+
+    grid.innerHTML='<div class="wf-grid">'+ts.map(function(t){
+      return '<div class="wf-card" style="cursor:pointer" onclick="pmCreateFromTemplate(\''+t.template_id+'\',\''+t.name.replace(/'/g,'\\\\\'')+'\')">'+
+        '<div class="wf-header"><strong>'+t.name+'</strong></div>'+
+        '<div class="wf-preview"><div class="wf-preview-flow"><div style="color:#a0a3c8;font-size:12px">'+(t.node_count||0)+' 个节点</div></div></div>'+
+        '<div class="wf-body">'+
+          '<div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:4px">'+(t.description||'')+'</div>'+
+          '<div style="font-size:11px;color:var(--purple);font-weight:600">→ 点击创建画布</div>'+
+        '</div>'+
       '</div>';
-    }).join('');
+    }).join('')+'</div>';
   }catch(e){ grid.innerHTML='<div style="color:#e74c3c;font-size:12px">加载失败</div>'; }
 }
 
