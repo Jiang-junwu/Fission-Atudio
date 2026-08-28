@@ -315,8 +315,8 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 @media(max-width:520px){.wf-grid{grid-template-columns:1fr}}
 .wf-card{background:#fff;border:1px solid var(--line);border-radius:11px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s;display:flex;flex-direction:column;min-height:360px;height:100%}
 .wf-card:hover{border-color:#c5c0e0;transform:translateY(-1px)}
-.pm-template-card{min-height:auto!important;height:250px!important;max-height:270px!important}
-.pm-template-card .wf-preview{height:60px!important;min-height:60px!important;flex:0 0 60px!important}
+
+
 .wf-header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:12px 14px;min-height:52px;box-sizing:border-box;background:#fff;border-bottom:1px solid #f0f0f4}
 .wf-title{font-size:16px;font-weight:600;color:#111827;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:1;min-width:0}
 .wf-preview{width:100%;flex:0 0 110px;height:110px;min-height:110px;aspect-ratio:auto;background:var(--soft);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
@@ -1914,6 +1914,169 @@ async function pmShowRunDetail(rid){
   },3000);
 }
 
+function _esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// 构建自由创作 viewModel
+function _buildFreeViewModel(run, steps){
+  var inputs = run.inputs || [];
+  var isRunning = (run.status === 'running');
+  var model = {
+    rid: run.run_id || '',
+    wfName: run.workflow_name || '',
+    isRunning: isRunning,
+    runStatus: run.status || 'created',
+    steps: [],
+  };
+  steps.forEach(function(s, i){
+    var vm = {
+      step: s,
+      index: i,
+      label: s.label || '',
+      nodeType: s.node_type || '',
+      status: s.status || 'pending',
+      error: s.error || '',
+      result: s.result || null,
+    };
+    // 读取输入
+    var textInputs = inputs.filter(function(inp){ return inp.step_id === s.step_id && inp.kind === 'text'; });
+    var imgInputs = inputs.filter(function(inp){ return inp.step_id === s.step_id && inp.kind === 'image'; });
+    if(textInputs.length){
+      var latest = textInputs[textInputs.length-1];
+      vm.savedText = latest.text || '';
+      vm.savedRatio = latest.ratio || '9:16';
+      vm.savedDuration = String(latest.duration || '5');
+      vm.textSaved = Boolean((latest.text||'').trim());
+    } else {
+      vm.savedText = '';
+      vm.savedRatio = '9:16';
+      vm.savedDuration = '5';
+      vm.textSaved = false;
+    }
+    vm.imgInputs = imgInputs;
+    // 状态标签
+    if(s.node_type === 'text_input'){
+      if(vm.textSaved){ vm.displayStatus = '已保存'; vm.displayColor = '#7ee3b8'; }
+      else if(vm.savedText){ vm.displayStatus = '有未保存修改'; vm.displayColor = '#f0c674'; }
+      else{ vm.displayStatus = '未填写'; vm.displayColor = '#9ea2c4'; }
+    } else if(s.node_type === 'image_ref'){
+      if(imgInputs.length){ vm.displayStatus = '已上传'; vm.displayColor = '#7ee3b8'; }
+      else{ vm.displayStatus = '未上传'; vm.displayColor = '#9ea2c4'; }
+    } else {
+      var sl = {pending:'未开始',waiting_input:'等待输入',ready:'可执行',running:'生成中',completed:'已完成',failed:'失败',skipped:'已跳过'}[s.status] || s.status;
+      var sc = {pending:'#9ea2c4',waiting_input:'#f0c674',ready:'#f0c674',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b',skipped:'#9ea2c4'}[s.status] || '#9ea2c4';
+      vm.displayStatus = sl; vm.displayColor = sc;
+    }
+    model.steps.push(vm);
+  });
+  return model;
+}
+
+// 卡片1：上传产品图片
+function renderFreeImageInputCard(vm, rid){
+  var s = vm.step;
+  var c = '';
+  c += '<div style="display:flex;justify-content:space-between;align-items:center">'+
+    '<strong style="font-size:13px">'+(vm.index+1)+'. '+vm.label+'</strong>'+
+    '<span style="font-size:11px;color:'+vm.displayColor+'">'+vm.displayStatus+'</span>'+
+  '</div>';
+  // 已上传图片缩略图
+  if(vm.imgInputs.length){
+    vm.imgInputs.forEach(function(inp){
+      var preview = inp.url ? '<div style="width:100%;height:100px;background-image:url(\''+inp.url+'\');background-size:cover;border-radius:6px;margin-top:4px"></div>' : '';
+      c += '<div style="margin-top:6px;padding:6px;background:var(--soft);border-radius:6px">'+preview+
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">'+
+          '<span style="font-size:10px;color:var(--muted)">'+_esc(inp.filename||'')+'</span>'+
+          '<button class="cv-tb-btn" style="font-size:10px;padding:2px 6px;color:#ff6b6b;border-color:#ffc0c0" onclick="pmRemoveInput(\''+rid+'\',\''+s.step_id+'\',\''+inp.input_id+'\')">移除</button>'+
+        '</div></div>';
+    });
+  }
+  // 始终显示上传/重新选择按钮（不受 completed 控制）
+  var dis = vm.isRunning ? ' disabled' : '';
+  c += '<div style="margin-top:8px">'+
+    '<input type="file" accept="image/*" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\',this.files[0])"'+dis+'>'+
+    '<div id="pmLocalPreview_'+s.step_id+'" style="display:none;margin-top:6px"></div>'+
+    '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px"'+dis+' onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">'+(vm.imgInputs.length?'重新选择':'选择产品图片')+'</button>'+
+  '</div>';
+  return c;
+}
+
+// 卡片2：输入分镜提示词
+function renderFreeTextInputCard(vm, rid){
+  var s = vm.step;
+  var dis = vm.isRunning ? ' disabled' : '';
+  var ro = vm.isRunning ? ' readonly' : '';
+  var btnLabel = vm.textSaved ? '保存修改' : '保存提示词';
+  var c = '';
+  c += '<div style="display:flex;justify-content:space-between;align-items:center">'+
+    '<strong style="font-size:13px">'+(vm.index+1)+'. '+vm.label+'</strong>'+
+    '<span style="font-size:11px;color:'+vm.displayColor+'" id="pmStatus_'+s.step_id+'">'+vm.displayStatus+'</span>'+
+  '</div>';
+  // textarea 始终显示（不受状态控制）
+  c += '<div style="margin-top:8px">'+
+    '<textarea id="pmText_'+s.step_id+'" placeholder="输入分镜/画面提示词" style="width:100%;min-height:180px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical"'+ro+' oninput="var st=document.getElementById(\'pmStatus_'+s.step_id+'\');if(st){st.textContent=\'有未保存修改\';st.style.color=\'#f0c674\';}">'+_esc(vm.savedText)+'</textarea>'+
+    '<div style="display:flex;gap:8px;margin-top:6px;align-items:center">'+
+      '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">尺寸</label>'+
+        '<select id="pmRatio_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px"'+dis+'>'+
+          '<option value="9:16"'+(vm.savedRatio==='9:16'?' selected':'')+'>9:16 竖屏</option>'+
+          '<option value="16:9"'+(vm.savedRatio==='16:9'?' selected':'')+'>16:9 横屏</option>'+
+          '<option value="1:1"'+(vm.savedRatio==='1:1'?' selected':'')+'>1:1 方形</option>'+
+        '</select></div>'+
+      '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">时长</label>'+
+        '<select id="pmDuration_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px"'+dis+'>'+
+          '<option value="5"'+(vm.savedDuration==='5'?' selected':'')+'>5秒</option>'+
+          '<option value="10"'+(vm.savedDuration==='10'?' selected':'')+'>10秒</option>'+
+          '<option value="15"'+(vm.savedDuration==='15'?' selected':'')+'>15秒</option>'+
+        '</select></div>'+
+    '</div>'+
+    '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px"'+dis+' onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value,document.getElementById(\'pmRatio_'+s.step_id+'\')?document.getElementById(\'pmRatio_'+s.step_id+'\').value:\'9:16\',document.getElementById(\'pmDuration_'+s.step_id+'\')?document.getElementById(\'pmDuration_'+s.step_id+'\').value:\'5\')">'+btnLabel+'</button>'+
+  '</div>';
+  return c;
+}
+
+// 卡片3：生成视频
+function renderFreeGenerateCard(vm, rid){
+  var s = vm.step;
+  var c = '';
+  c += '<div style="display:flex;justify-content:space-between;align-items:center">'+
+    '<strong style="font-size:13px">'+(vm.index+1)+'. '+vm.label+'</strong>'+
+    '<span style="font-size:11px;color:'+vm.displayColor+'">'+vm.displayStatus+'</span>'+
+  '</div>';
+  // 前置条件提示
+  c += '<div style="margin-top:6px;font-size:11px;color:var(--muted)">'+
+    '<div>产品图片：'+(vm.hasImage?'已上传':'未上传')+'</div>'+
+    '<div>分镜提示词：'+(vm.hasText?'已保存':'未填写')+'</div>'+
+  '</div>';
+  // 视频结果（只有 video 才显示）
+  if(vm.result && vm.result.asset_id && vm.result.url && vm.result.kind === 'video'){
+    c += '<div style="margin-top:8px"><video src="'+vm.result.url+'" controls preload="metadata" style="width:100%;max-height:160px;border-radius:8px;background:#000"></video></div>';
+    c += '<div style="margin-top:6px"><a href="'+vm.result.url+'" download="video.mp4" style="font-size:11px;color:var(--purple)">下载视频</a></div>';
+  }
+  // 错误
+  if(vm.error){ c += '<div style="font-size:11px;color:#ff6b6b;margin-top:4px">'+_esc(vm.error)+'</div>'; }
+  // 生成视频按钮
+  if(s.status !== 'completed' && s.status !== 'running' && vm.runStatus !== 'running'){
+    var canGenerate = vm.hasImage && vm.hasText;
+    if(canGenerate){
+      c += '<div style="margin-top:8px"><button class="primary" style="width:100%;font-size:13px;padding:8px 0" onclick="pmFreeGenerate(\''+rid+'\',\''+s.step_id+'\')">生成视频</button></div>';
+    } else {
+      c += '<div style="margin-top:8px"><button class="primary" style="width:100%;font-size:13px;padding:8px 0;opacity:.5;cursor:not-allowed" disabled>生成视频</button></div>';
+    }
+  }
+  // 生成中
+  if(s.status === 'running'){
+    c += '<div style="margin-top:8px;text-align:center;font-size:12px;color:#7ee3b8">生成中…</div>';
+  }
+  // 失败重试
+  if(s.status === 'failed' && vm.runStatus !== 'running'){
+    c += '<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;color:#ff6b6b;border-color:#ffc0c0" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">重试</button></div>';
+  }
+  // 已完成可再次生成
+  if(s.status === 'completed' && vm.result && vm.result.url){
+    c += '<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">再次生成</button></div>';
+  }
+  return c;
+}
+
 async function pmRenderRunDetail(rid,silent){
   var el=document.getElementById('pmTabContent'); if(!el) return;
   try{
@@ -1921,194 +2084,112 @@ async function pmRenderRunDetail(rid,silent){
     if(!r||r.status!=='ok'){ if(!silent) el.innerHTML='<div style="color:#e74c3c;padding:20px">加载失败</div>'; return; }
     var run=r.run;
     var steps=run.step_states||[];
-    // 统一状态映射
-    var statusColors={created:'#9ea2c4',pending:'#9ea2c4',waiting_input:'#f0c674',ready:'#f0c674',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b',skipped:'#9ea2c4'};
-    var statusLabels={created:'待填写',pending:'未开始',waiting_input:'等待输入',ready:'可执行',running:'生成中',completed:'已完成',failed:'失败',skipped:'已跳过'};
-    var runStatusLabel={created:'待填写',pending:'未开始',running:'生成中',completed:'已完成',failed:'失败'};
-
-    // 判断是否自由创作
     var isFreeCreate = steps.some(function(s){ return s.node_type==='free_generate'; }) || (run.workflow_name||'').indexOf('自由创作')>=0;
-
+    var runStatusLabel={created:'待填写',pending:'未开始',running:'生成中',completed:'已完成',failed:'失败'};
+    var runStatusColor={created:'#9ea2c4',pending:'#9ea2c4',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b'};
     var wfName = run.workflow_name || '';
+
     var html='<div>'+
       '<div style="margin-bottom:16px"><button class="cv-tb-btn" onclick="pmSwitchTab(\'runs\')">← 返回运行记录</button></div>'+
       '<div style="background:var(--surface);border-radius:14px;padding:20px;margin-bottom:20px;box-shadow:var(--shadow)">'+
         '<div style="display:flex;justify-content:space-between;align-items:center">'+
           '<h3 style="margin:0;font-size:18px">'+wfName+' · 运行 #'+rid.slice(0,8)+'</h3>'+
-          '<span class="tag" style="color:'+(statusColors[run.status]||'#9ea2c4')+';background:var(--soft)">'+(runStatusLabel[run.status]||run.status)+'</span>'+
+          '<span class="tag" style="color:'+(runStatusColor[run.status]||'#9ea2c4')+';background:var(--soft)">'+(runStatusLabel[run.status]||run.status)+'</span>'+
         '</div>'+
         '<div style="margin-top:8px;font-size:12px;color:var(--muted)">创建：'+(run.created_at?new Date(run.created_at*1000).toLocaleString('zh-CN'):'')+'</div>'+
       '</div>';
 
-    // 自由创作：不显示全局"开始执行"按钮，步骤始终完整可见
-    if(!isFreeCreate){
-      // 非自由创作保留原有"开始执行"按钮
-      if(run.status==='created'){
-        html+='<div style="margin-bottom:16px;text-align:center"><button class="primary" style="font-size:14px;padding:10px 28px" onclick="pmStartRun(\''+rid+'\')">'+(run.workflow_mode==='automation'?'一键生成':'开始执行')+'</button></div>';
-      }
+    // 非自由创作保留"开始执行"按钮
+    if(!isFreeCreate && run.status==='created'){
+      html+='<div style="margin-bottom:16px;text-align:center"><button class="primary" style="font-size:14px;padding:10px 28px" onclick="pmStartRun(\''+rid+'\')">'+(run.workflow_mode==='automation'?'一键生成':'开始执行')+'</button></div>';
     }
 
-    // 步骤卡片（横向不换行）
-    html+='<div class="pm-run-steps">';
-    steps.forEach(function(s,i){
-      var sc=statusColors[s.status]||'#9ea2c4';
-      var sl=statusLabels[s.status]||s.status;
-
-      // === 构建卡片内容，分开写，不用长三元 ===
-      var cardContent='';
-
-      // 先读取该步骤的输入数据（必须在标题渲染前完成）
-      var textInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind==='text'; });
-      var savedText='';
-      var savedRatio='9:16';
-      var savedDuration='5';
-      var textSaved=false;
-      if(textInputs.length){
-        var latestTextInput=textInputs[textInputs.length-1];
-        savedText=latestTextInput.text||'';
-        savedRatio=latestTextInput.ratio||'9:16';
-        savedDuration=String(latestTextInput.duration||'5');
-        textSaved=Boolean(savedText.trim());
+    if(isFreeCreate){
+      // 自由创作：使用 viewModel + 三个独立渲染函数
+      var model = _buildFreeViewModel(run, steps);
+      // 补充前置条件
+      model.steps.forEach(function(vm){
+        vm.hasImage = vm.imgInputs && vm.imgInputs.length > 0;
+        vm.hasText = vm.textSaved;
+      });
+      // 找到三个步骤
+      var imgVm = model.steps.find(function(vm){ return vm.nodeType === 'image_ref'; });
+      var txtVm = model.steps.find(function(vm){ return vm.nodeType === 'text_input'; });
+      var genVm = model.steps.find(function(vm){ return vm.nodeType === 'free_generate'; });
+      // genVm 需要知道上游是否有图片和提示词
+      if(genVm){
+        genVm.hasImage = imgVm && imgVm.imgInputs && imgVm.imgInputs.length > 0;
+        genVm.hasText = txtVm && txtVm.textSaved;
       }
-      // HTML 转义
-      function _esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-      var savedTextEsc = _esc(savedText);
-
-      var matchedInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind!=='text'; });
-
-      // 1. 标题和状态
-      var displayStatus = sl;
-      var displayColor = sc;
-      if(s.node_type==='text_input'){
-        if(textSaved){ displayStatus='已保存'; displayColor='#7ee3b8'; }
-        else if(savedText){ displayStatus='有未保存修改'; displayColor='#f0c674'; }
-        else{ displayStatus='未填写'; displayColor='#9ea2c4'; }
-      }
-      cardContent+='<div style="display:flex;justify-content:space-between;align-items:center">'+
-        '<strong style="font-size:13px">'+(i+1)+'. '+s.label+'</strong>'+
-        '<span style="font-size:11px;color:'+displayColor+'" id="pmStatus_'+s.step_id+'">'+displayStatus+'</span>'+
-      '</div>';
-
-      // 2. 描述
-      if(s.description){ cardContent+='<div style="font-size:11px;color:var(--muted);margin-top:4px">'+s.description+'</div>'; }
-
-      // 3. 已上传的输入素材（图片）
-      if(matchedInputs.length){
-        matchedInputs.forEach(function(inp){
-          var preview='';
-          if(s.node_type==='image_ref'&&inp.url){
-            preview='<div style="width:100%;height:100px;background-image:url(\''+inp.url+'\');background-size:cover;border-radius:6px;margin-top:4px"></div>';
+      html+='<div class="pm-run-steps">';
+      model.steps.forEach(function(vm){
+        var cardContent = '';
+        if(vm.nodeType === 'image_ref'){ cardContent = renderFreeImageInputCard(vm, rid); }
+        else if(vm.nodeType === 'text_input'){ cardContent = renderFreeTextInputCard(vm, rid); }
+        else if(vm.nodeType === 'free_generate'){ cardContent = renderFreeGenerateCard(vm, rid); }
+        else {
+          // 其他节点（兼容）
+          cardContent = '<div style="font-size:12px;color:var(--muted)">'+_esc(vm.label)+'</div>';
+        }
+        html+='<div class="pm-run-step" style="background:var(--surface);border-radius:12px;padding:16px;box-shadow:var(--shadow);border-left:3px solid '+vm.displayColor+'">'+cardContent+'</div>';
+      });
+      html+='</div>';
+    } else {
+      // 非自由创作：原有通用渲染
+      var statusColors={pending:'#9ea2c4',waiting_input:'#f0c674',ready:'#f0c674',running:'#7ee3b8',completed:'#7ee3b8',failed:'#ff6b6b',skipped:'#9ea2c4'};
+      var statusLabels={pending:'未开始',waiting_input:'等待输入',ready:'可执行',running:'生成中',completed:'已完成',failed:'失败',skipped:'已跳过'};
+      html+='<div class="pm-run-steps">';
+      steps.forEach(function(s,i){
+        var sc=statusColors[s.status]||'#9ea2c4';
+        var sl=statusLabels[s.status]||s.status;
+        var cardContent='';
+        cardContent+='<div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">'+(i+1)+'. '+s.label+'</strong><span style="font-size:11px;color:'+sc+'">'+sl+'</span></div>';
+        if(s.description){ cardContent+='<div style="font-size:11px;color:var(--muted);margin-top:4px">'+s.description+'</div>'; }
+        var matchedInputs=(run.inputs||[]).filter(function(inp){ return inp.step_id===s.step_id && inp.kind!=='text'; });
+        if(matchedInputs.length){
+          matchedInputs.forEach(function(inp){
+            var preview='';
+            if(s.node_type==='image_ref'&&inp.url){ preview='<div style="width:100%;height:100px;background-image:url(\''+inp.url+'\');background-size:cover;border-radius:6px;margin-top:4px"></div>'; }
+            cardContent+='<div style="margin-top:6px;padding:6px;background:var(--soft);border-radius:6px">'+preview+'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span style="font-size:10px;color:var(--muted)">'+_esc(inp.filename||'')+'</span><button class="cv-tb-btn" style="font-size:10px;padding:2px 6px;color:#ff6b6b;border-color:#ffc0c0" onclick="pmRemoveInput(\''+rid+'\',\''+s.step_id+'\',\''+inp.input_id+'\')">移除</button></div></div>';
+          });
+        }
+        if(s.status!=='completed' && s.status!=='running'){
+          if(s.node_type==='image_ref' || s.node_type==='video_source'){
+            var accept=s.node_type==='video_source'?'video/*':'image/*';
+            var label=s.node_type==='video_source'?'选择参考视频':'选择产品图片';
+            cardContent+='<div style="margin-top:8px"><input type="file" accept="'+accept+'" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\',this.files[0])"><div id="pmLocalPreview_'+s.step_id+'" style="display:none;margin-top:6px"></div><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">'+label+'</button></div>';
           }
-          cardContent+='<div style="margin-top:6px;padding:6px;background:var(--soft);border-radius:6px">'+preview+
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">'+
-              '<span style="font-size:10px;color:var(--muted)">'+(inp.filename||'')+'</span>'+
-              '<button class="cv-tb-btn" style="font-size:10px;padding:2px 6px;color:#ff6b6b;border-color:#ffc0c0" onclick="pmRemoveInput(\''+rid+'\',\''+s.step_id+'\',\''+inp.input_id+'\')">移除</button>'+
-            '</div></div>';
-        });
-      }
-
-      // 4. 提示词编辑区（text_input 始终显示，不受 completed 状态控制）
-      var isRunning = (run.status==='running');
-      if(s.node_type==='text_input'){
-        var textDisabled = isRunning ? ' disabled' : '';
-        var textReadOnly = isRunning ? ' readonly' : '';
-        var saveBtnLabel = textSaved ? '保存修改' : '保存提示词';
-        cardContent+='<div style="margin-top:8px">'+
-          '<textarea id="pmText_'+s.step_id+'" placeholder="输入分镜/画面提示词" style="width:100%;min-height:180px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box;resize:vertical"'+textReadOnly+' oninput="var st=document.getElementById(\'pmStatus_'+s.step_id+'\');if(st){st.textContent=\'有未保存修改\';st.style.color=\'#f0c674\';}">'+savedTextEsc+'</textarea>'+
-          '<div style="display:flex;gap:8px;margin-top:6px;align-items:center">'+
-            '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">尺寸</label>'+
-              '<select id="pmRatio_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px"'+textDisabled+'>'+
-                '<option value="9:16"'+(savedRatio==='9:16'?' selected':'')+'>9:16 竖屏</option>'+
-                '<option value="16:9"'+(savedRatio==='16:9'?' selected':'')+'>16:9 横屏</option>'+
-                '<option value="1:1"'+(savedRatio==='1:1'?' selected':'')+'>1:1 方形</option>'+
-              '</select></div>'+
-            '<div style="display:flex;align-items:center;gap:4px"><label style="font-size:11px;color:var(--muted)">时长</label>'+
-              '<select id="pmDuration_'+s.step_id+'" style="font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:4px"'+textDisabled+'>'+
-                '<option value="5"'+(savedDuration==='5'?' selected':'')+'>5秒</option>'+
-                '<option value="10"'+(savedDuration==='10'?' selected':'')+'>10秒</option>'+
-                '<option value="15"'+(savedDuration==='15'?' selected':'')+'>15秒</option>'+
-              '</select></div>'+
-          '</div>'+
-          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;margin-top:4px"'+textDisabled+' onclick="pmSubmitText(\''+rid+'\',\''+s.step_id+'\',document.getElementById(\'pmText_'+s.step_id+'\').value,document.getElementById(\'pmRatio_'+s.step_id+'\')?document.getElementById(\'pmRatio_'+s.step_id+'\').value:\'9:16\',document.getElementById(\'pmDuration_'+s.step_id+'\')?document.getElementById(\'pmDuration_'+s.step_id+'\').value:\'5\')">'+saveBtnLabel+'</button>'+
-        '</div>';
-      }
-
-      // 4b. 图片上传区（image_ref 始终显示，不受 completed 状态控制）
-      if(s.node_type==='image_ref'){
-        var imgDisabled = isRunning ? ' disabled' : '';
-        cardContent+='<div style="margin-top:8px">'+
-          '<input type="file" accept="image/*" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\',this.files[0])"'+imgDisabled+'>'+
-          '<div id="pmLocalPreview_'+s.step_id+'" style="display:none;margin-top:6px"></div>'+
-          '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px"'+imgDisabled+' onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">'+(matchedInputs.length?'重新选择':'选择产品图片')+'</button>'+
-        '</div>';
-      }
-
-      // 6. 结果：只有视频才显示预览和下载，图片已在输入区显示
-      if(s.result && s.result.asset_id && s.result.url && s.result.kind==='video'){
-        cardContent+='<div style="margin-top:8px"><video src="'+s.result.url+'" controls preload="metadata" style="width:100%;max-height:160px;border-radius:8px;background:#000"></video></div>';
-        cardContent+='<div style="margin-top:6px"><a href="'+s.result.url+'" download="video.mp4" style="font-size:11px;color:var(--purple)">下载视频</a></div>';
-      }
-
-      // 7. 错误
-      if(s.error){ cardContent+='<div style="font-size:11px;color:#ff6b6b;margin-top:4px">'+s.error+'</div>'; }
-
-      // 8. 按钮区（分开写，不用长三元）
-      var showExecBtn = false;
-      var btnLabel = '执行';
-      if(isFreeCreate){
-        // 自由创作：生成视频步骤用"生成视频"按钮
-        if(s.node_type==='free_generate' && s.status!=='completed' && s.status!=='running' && run.status!=='running'){
-          showExecBtn = true;
-          btnLabel = '生成视频';
         }
-        // 自由创作不显示通用执行按钮
-      } else {
-        // 非自由创作：保留原有执行按钮
+        if(s.result && s.result.asset_id && s.result.url && s.result.kind==='video'){
+          cardContent+='<div style="margin-top:8px"><video src="'+s.result.url+'" controls preload="metadata" style="width:100%;max-height:160px;border-radius:8px;background:#000"></video></div><div style="margin-top:6px"><a href="'+s.result.url+'" download="video.mp4" style="font-size:11px;color:var(--purple)">下载视频</a></div>';
+        }
+        if(s.error){ cardContent+='<div style="font-size:11px;color:#ff6b6b;margin-top:4px">'+_esc(s.error)+'</div>'; }
         if((s.status==='ready'||s.status==='pending') && run.status!=='running' && run.status!=='completed'){
-          showExecBtn = true;
+          cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:12px;padding:6px 14px;border-color:#7ee3b8;color:#7ee3b8" onclick="pmExecuteStep(\''+rid+'\',\''+s.step_id+'\')">执行</button></div>';
         }
-      }
-      // 失败重试
-      if(s.status==='failed' && run.status!=='running'){
-        cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;color:#ff6b6b;border-color:#ffc0c0" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">重试</button></div>';
-      }
-      // 执行/生成按钮
-      if(showExecBtn){
-        var execFn = isFreeCreate ? 'pmFreeGenerate' : 'pmExecuteStep';
-        cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:12px;padding:6px 14px;border-color:#7ee3b8;color:#7ee3b8" onclick="'+execFn+'(\''+rid+'\',\''+s.step_id+'\')">'+btnLabel+'</button></div>';
-      }
-      // 再次生成（已完成时）
-      if(s.node_type==='free_generate' && s.status==='completed' && s.result && s.result.url){
-        cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">再次生成</button></div>';
-      }
-
-      // 组装卡片
-      var stepHtml='<div class="pm-run-step" style="background:var(--surface);border-radius:12px;padding:16px;box-shadow:var(--shadow);border-left:3px solid '+sc+'">'+
-        cardContent+
-      '</div>';
-      html+=stepHtml;
-    });
-    html+='</div>';
+        if(s.status==='failed' && run.status!=='running'){
+          cardContent+='<div style="margin-top:8px"><button class="cv-tb-btn" style="font-size:11px;padding:4px 10px;color:#ff6b6b;border-color:#ffc0c0" onclick="pmRetryStep(\''+rid+'\',\''+s.step_id+'\')">重试</button></div>';
+        }
+        html+='<div class="pm-run-step" style="background:var(--surface);border-radius:12px;padding:16px;box-shadow:var(--shadow);border-left:3px solid '+sc+'">'+cardContent+'</div>';
+      });
+      html+='</div>';
+    }
 
     // 结果区域
     if(run.output_assets&&run.output_assets.length){
-      html+='<div style="background:var(--surface);border-radius:14px;padding:20px;box-shadow:var(--shadow);margin-top:16px">'+
-        '<h4 style="margin:0 0 14px;font-size:15px">运行结果</h4>'+
-        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">';
+      html+='<div style="background:var(--surface);border-radius:14px;padding:20px;box-shadow:var(--shadow);margin-top:16px"><h4 style="margin:0 0 14px;font-size:15px">运行结果</h4><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">';
       run.output_assets.forEach(function(a){
         var mediaHtml='';
         if(a.kind==='video'&&a.url){ mediaHtml='<video src="'+a.url+'" controls preload="metadata" style="width:100%;height:120px;object-fit:cover;border-radius:8px;background:#000"></video>'; }
         else if(a.kind==='image'&&a.url){ mediaHtml='<div style="width:100%;height:120px;background-image:url(\''+a.url+'\');background-size:cover;border-radius:8px"></div>'; }
-        html+='<div>'+mediaHtml+'<div style="font-size:11px;color:var(--muted);margin-top:4px">'+(a.material_type||'')+'</div></div>';
+        html+='<div>'+mediaHtml+'<div style="font-size:11px;color:var(--muted);margin-top:4px">'+_esc(a.material_type||'')+'</div></div>';
       });
       html+='</div></div>';
     }
 
-    // 停止轮询
     if(run.status==='completed'||run.status==='failed'){
       if(pmRunPollTimer){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; }
     }
-
     el.innerHTML=html;
   }catch(e){ if(!silent) el.innerHTML='<div style="color:#e74c3c;padding:20px">加载失败：'+e.message+'</div>'; }
 }

@@ -5512,7 +5512,7 @@ async def delete_workflow_input(run_id: str, input_id: str, request: Request):
 
 @app.post("/api/workflows/runs/{run_id}/free-generate")
 async def free_generate_video(run_id: str, request: Request):
-    ""\"自由创作：校验图片+提示词后启动 PicoSpark 后台生成。"""
+    """自由创作：校验图片+提示词后启动 PicoSpark 后台生成。"""
     try:
         with WORKFLOW_RUN_LOCK:
             doc = _load_workflow_run(run_id)
