@@ -5358,6 +5358,25 @@ async def delete_workflow_input(run_id: str, input_id: str, request: Request):
             if len(new_inputs) == len(inputs):
                 return {"status": "not_found", "message": "输入素材不存在"}
             doc["inputs"] = new_inputs
+            # 删除素材后重置对应步骤状态回 pending（允许重新输入）
+            removed = [inp for inp in inputs if inp.get("input_id") == input_id]
+            if removed:
+                removed_step_id = removed[0].get("step_id", "")
+                for s in doc.get("step_states") or []:
+                    if s.get("step_id") == removed_step_id and s.get("status") == "completed":
+                        s["status"] = "pending"
+                        s["result"] = None
+                        s["completed_at"] = None
+                        break
+                # 重置下游步骤
+                step_ids = [s.get("step_id") for s in doc.get("step_states") or []]
+                if removed_step_id in step_ids:
+                    idx = step_ids.index(removed_step_id)
+                    for s in (doc.get("step_states") or [])[idx:]:
+                        if s.get("status") in ("completed", "ready"):
+                            s["status"] = "pending"
+                            s["result"] = None
+                            s["completed_at"] = None
             doc["updated_at"] = int(time.time())
             _save_workflow_run(run_id, doc)
         return {"status": "ok"}
