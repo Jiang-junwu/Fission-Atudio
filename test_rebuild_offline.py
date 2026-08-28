@@ -95,26 +95,29 @@ class TestRebuildInputValidation(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["stage"], "input_validation")
 
-    def test_rebuild_requires_product_images(self):
+    def test_rebuild_works_without_product_images(self):
         from modules.rebuild import build_rebuild_plan
-        with patch("os.path.isfile", return_value=True):
-            result = build_rebuild_plan(
-                storyboard=[{"shot_id": "s1", "start_time": 0, "end_time": 3}],
-                source_video_path="/fake/video.mp4", product_image_paths=[], product_title="test",
-            )
-        self.assertEqual(result["status"], "failed")
-        self.assertEqual(result["stage"], "input_validation")
+        result = build_rebuild_plan(
+            storyboard=[{"shot_id": "s1", "start_time": 0, "end_time": 3,
+                         "visual_summary": "产品特写展示"}],
+            source_video_path="/fake/video.mp4", product_image_paths=[], product_title="test",
+        )
+        # 无产品图也能成功生成计划，video_prompt 直接用拆解描述
+        self.assertIn("plan_id", result)
+        self.assertEqual(result["shot_plans"][0]["video_prompt"], "产品特写展示")
 
-    def test_rebuild_requires_product_title(self):
+    def test_rebuild_works_without_product_title(self):
         from modules.rebuild import build_rebuild_plan
         with patch("os.path.isfile", return_value=True):
             result = build_rebuild_plan(
-                storyboard=[{"shot_id": "s1", "start_time": 0, "end_time": 3}],
+                storyboard=[{"shot_id": "s1", "start_time": 0, "end_time": 3,
+                             "visual_summary": "产品特写展示"}],
                 source_video_path="/fake/video.mp4", product_image_paths=["/fake/product.jpg"],
                 product_title="",
             )
-        self.assertEqual(result["status"], "failed")
-        self.assertEqual(result["stage"], "input_validation")
+        # 无标题也能成功生成计划，video_prompt 直接用拆解描述
+        self.assertIn("plan_id", result)
+        self.assertEqual(result["shot_plans"][0]["video_prompt"], "产品特写展示")
 
 
 # ── B. Rebuild vs auto_rewrite ──────────────────────────────

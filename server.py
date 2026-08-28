@@ -1592,13 +1592,10 @@ async def create_fission_plan(
         if liquid_reference_path:
             material_profile_data["liquid_reference_image_path"] = str(liquid_reference_path)
 
-        # rebuild: 一键复刻必须有有效拆解结果、至少一张产品图和产品标题
+        # rebuild: 一键复刻只需有效拆解结果，产品图与标题均可选
         if strategy == "rebuild":
             if not storyboard_data or not len(storyboard_data):
                 return {"status": "error", "message": "一键复刻必须有有效拆解结果"}
-            # 产品图可选：有则参考，无则纯文生视频
-            if not product_title.strip():
-                return {"status": "error", "message": "一键复刻必须填写产品标题"}
 
         # auto_rewrite：智能创意复刻，自动选择/组合六种策略
         if strategy == "auto_rewrite":
@@ -1619,7 +1616,7 @@ async def create_fission_plan(
                 "plan": public_plan(plan),
             }
 
-        # rebuild：一键复刻 — 直接用拆解结果组装逐镜计划（不调 Gemini）
+        # rebuild：一键复刻 — 直接用拆解的分镜描述组装逐镜计划，不调 Gemini 重写
         if strategy == "rebuild":
             plan = await asyncio.to_thread(
                 build_rebuild_plan,

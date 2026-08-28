@@ -396,22 +396,26 @@ def build_rebuild_plan(
     if not storyboard:
         return {"status": "failed", "reason": "分镜数据为空", "stage": "input_validation"}
     product_image_paths = [str(p) for p in (product_image_paths or []) if p]
-    # 产品图可选：有产品图时作为参考，无产品图时纯文生视频
-    if not product_title.strip():
-        return {"status": "failed", "reason": "必须填写产品标题", "stage": "input_validation"}
+    # 产品图与标题均可选：不传产品图和标题时直接用 AI 拆解的分镜描述逐镜生成视频
 
-    # 阶段 1：从拆解结果构建 reference_shots
+    # 阶段 1：从拆解结果构建 reference_shots（每镜含 visual_summary 拆解画面描述）
     reference_shots = _build_reference_shots_from_storyboard(storyboard)
 
-    # 阶段 2：调 Gemini 直接生成每镜提示词
-    prompt_result = _generate_shot_prompts_with_gemini(
-        reference_shots, product_title, product_copy, visual_brief, product_image_paths
-    )
-    if prompt_result["status"] != "ok":
-        return {"status": "failed", "reason": prompt_result["reason"], "stage": "prompt_generation"}
-
-    gemini_shots = prompt_result["shots"]
-    rewritten_script = prompt_result.get("script", {})
+    # 阶段 2：直接使用 AI 拆解的分镜画面描述作为每镜 video_prompt，不调 Gemini 重写
+    # 拆解描述为空时回退到通用占位，避免向 PicoSpark 发送空提示词
+    gemini_shots = []
+    for shot in reference_shots:
+        sid = shot.get("shot_id", "")
+        visual_summary = (shot.get("visual_summary", "") or "").strip()
+        gemini_shots.append({
+            "shot_id": sid,
+            "video_prompt": visual_summary or "产品展示镜头",
+            "new_scene_description": visual_summary,
+            "subject_action": "",
+            "product_state": "",
+            "visual_change": "",
+        })
+    rewritten_script = {}
 
     # 阶段 3：组装计划分镜。此阶段不生成图片或单镜视频。
     gemini_map = {}

@@ -1620,13 +1620,16 @@ def generate_picospark_shot_video(prompt, *, reference_video_path=None,
 
     # 必需输入检查：有参考视频时需 first_frame（edited_keyframe_path）；
     # 无参考视频时需 reference_image（_reference_image_for_video）。
-    # 缺少引用不得退化成文生视频；在创建任务前明确 blocked（create POST=0）
+    # 无参考视频且无参考图（如 rebuild 纯文生视频）时放行，build_payload 不传 inputs。
     _existing_status = existing.get("status") if existing else ""
     _is_new_submit = _existing_status not in (
         "submitting", "submitted", "polling", "submission_unknown",
         "completed", "failed", "error", "timeout")
+    _has_reference_video = bool(reference_video_path)
     _has_required_input = bool(edited_keyframe_path or _reference_image_for_video)
-    if _is_new_submit and not _has_required_input:
+    # 有参考视频时必须有 first_frame；无参考视频且有参考图时必须有 reference_image；
+    # 两者都无时走纯文生视频，不阻断。
+    if _is_new_submit and _has_reference_video and not _has_required_input:
         _now = int(time.time())
         _blocked_record = {
             "task_id": "", "provider": "picospark_video",

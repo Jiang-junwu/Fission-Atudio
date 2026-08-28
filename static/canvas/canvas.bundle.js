@@ -863,8 +863,7 @@ Canvas.actions = (function(){
       // rebuild 前端预校验：缺必填项时不发送计划请求
       if(d.strategy === "rebuild"){
         if(!videoPath){ Canvas.toast("一键复刻必须连接源视频","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺源视频"}; }
-        // 产品图可选：有则参考，无则纯文生视频
-        if(!d.productTitle || !d.productTitle.trim()){ Canvas.toast("一键复刻必须填写产品标题","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺产品标题"}; }
+        // 产品图与标题均可选：不传时直接用 AI 拆解的分镜描述逐镜生成视频
       }
       const r=await Canvas.api.createPlan({
         strategy:d.strategy||"replace", storyboard:analyze.data.storyboard, report:analyze.data.report||{},
@@ -2187,7 +2186,7 @@ Canvas.actions = (function(){
     var hasProductToken = (inputs.images || []).some(function(img){
       return _isAssetToken(_safeAssetToken((img && img.data) || {}));
     });
-    if(hasGenReplace && !hasProductToken){
+    if(hasGenReplace && !hasProductToken && !d.is_rebuild){
       blockers.push({ key: "product_image", message: "计划包含替换镜头但缺少产品图，请连接产品图到工作台" });
     }
     return blockers;
@@ -4409,12 +4408,11 @@ Canvas.view = (function(){
         if(!(d.materialProfile&&d.materialProfile.target_material)) box.appendChild(Canvas.h("div",{class:"cv-meta",style:"color:#f0c674"},"请填写目标原料或连接产品图自动识别"));
         else if(!(d.plan&&d.plan.plan_id)) box.appendChild(Canvas.h("div",{class:"cv-meta",style:"color:#a0a3c8"},"已连接产品图，点击「生成计划」开始"));
       }
-      // rebuild（一键复刻）：只需产品标题
+      // rebuild（一键复刻）：产品图与标题均可选
       if((d.strategy||"replace")==="rebuild"){
         var _rbStyle="width:100%;margin-top:4px;box-sizing:border-box;border:1px solid #31346a;border-radius:6px;padding:4px 6px;font-size:11px;background:#0c0d18;color:#cfd2ee";
         var _rbStop=function(ev){ev.stopPropagation();};
-        box.appendChild(Canvas.h("input",{type:"text",placeholder:"产品标题（必填）",value:d.productTitle||"",style:_rbStyle,onclick:_rbStop,onmousedown:_rbStop,onchange:e=>{Canvas.store.updateNode(node.id,{productTitle:e.target.value});}}));
-        if(!d.productTitle || !d.productTitle.trim()) box.appendChild(Canvas.h("div",{class:"cv-meta",style:"color:#f0c674"},"请填写产品标题"));
+        box.appendChild(Canvas.h("input",{type:"text",placeholder:"产品标题（可选）",value:d.productTitle||"",style:_rbStyle,onclick:_rbStop,onmousedown:_rbStop,onchange:e=>{Canvas.store.updateNode(node.id,{productTitle:e.target.value});}}));
       }
       if(d.planRunning){
         box.appendChild(Canvas.h("div",{class:"cv-meta",style:"color:#7ee3b8;margin-top:4px"}, "⏳ 正在生成计划…"));
@@ -4928,12 +4926,14 @@ Canvas.workbench = (function(){
         sp.appendChild(Canvas.h("div",{style:"width:24px;height:24px;border:3px solid #31346a;border-top-color:#7ee3b8;border-radius:50%;animation:cv-spin 1s linear infinite"}));
         sp.appendChild(Canvas.h("div",{style:"font-size:10px;color:#7ee3b8;text-align:center;padding:0 4px"},gs.status||"生成中…"));
         box3.appendChild(sp);
-        box3.style.cursor="default";
+        box3.onclick=function(ev){ ev.stopPropagation(); _openPromptOverlay("video",wbNode,gs,ev); };
+        box3.style.cursor="pointer";
       } else {
         var vph="尚未生成视频";
         if(gs.video_status==="failed"||/failed|失败/.test(gs.status||"")) vph="生成失败";
         box3.appendChild(Canvas.h("div",{class:"cv-wb-gen-imgbox-empty"},vph));
-        box3.style.cursor="default";
+        box3.onclick=function(ev){ ev.stopPropagation(); _openPromptOverlay("video",wbNode,gs,ev); };
+        box3.style.cursor="pointer";
       }
       col3.appendChild(box3);
       var vStatusText=isGen?"生成中…":({missing:"未生成",pending:"待生成",generating:"生成中",completed:"已生成",failed:"失败",outdated:"已过时"}[gs.video_status]||"未生成");

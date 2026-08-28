@@ -782,7 +782,7 @@ async function authLogin(){
     _authPollTimer=setInterval(async()=>{
       tries++;
       const ok=await window.authCheckStatus();
-      if(ok){clearInterval(_authPollTimer);_authPollTimer=null;toast('PicoSpark 登录成功','ok');try{w.close();}catch(e){}}
+      if(ok){clearInterval(_authPollTimer);_authPollTimer=null;toast('PicoSpark 登录成功','ok');try{w.close();}catch(e){} if(window.electronAPI && !_updateChecked){ _updateChecked=true; setTimeout(checkForUpdates,2000); }}
       if(tries>60){clearInterval(_authPollTimer);_authPollTimer=null;}
     },3000);
   }catch(e){toast('登录失败: '+e.message,'error');}
@@ -802,10 +802,19 @@ document.getElementById('authLogoutBtn').addEventListener('click',async(e)=>{
   e.stopPropagation();
   authLogout();
 });
-// 页面加载时检查登录状态
-window.authCheckStatus();
-// 每30秒刷新积分
-setInterval(window.authCheckStatus,30000);
+// 页面加载时检查登录状态——已登录则自动触发一次更新检查
+// 不覆盖 authCheckStatus，改为在初始调用后链式触发
+let _updateChecked=false;
+async function _startupAuthCheck(){
+  const ok=await authCheckStatus();
+  if(ok && window.electronAPI && !_updateChecked){
+    _updateChecked=true;
+    setTimeout(checkForUpdates,2000);
+  }
+}
+_startupAuthCheck();
+// 每30秒刷新积分（不影响更新检查，_updateChecked 保证只触发一次）
+setInterval(authCheckStatus,30000);
 
 // ====== 软件更新检查 ======
 let _forceUpdate=false;
@@ -858,14 +867,7 @@ if(window.electronAPI){
     toast('更新已下载，点击安装并重启','ok');
   });
 }
-// 登录成功后检查更新（在原函数内触发，不重定义）
-let _updateChecked=false;
-const _origAuthCheck=authCheckStatus;
-window.authCheckStatus=async function(){
-  const ok=await _origAuthCheck();
-  if(ok && window.electronAPI && !_updateChecked){ _updateChecked=true; setTimeout(checkForUpdates,2000); }
-  return ok;
-};
+
 
 const pageMeta={overview:['裂变画布','FISSION CANVAS'],projects:['项目管理','PROJECTS'],assets:['素材库','ASSETS'],library:['千川数据台','QIANCHUAN DATA STUDIO'],advanced:['AI 数字人','AI DIGITAL HUMAN'],assistant:['AI 助理','AI ASSISTANT'],settings:['设置','SETTINGS']};
 document.querySelectorAll('.nav button').forEach(btn=>{

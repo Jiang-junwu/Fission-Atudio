@@ -181,8 +181,7 @@ Canvas.actions = (function(){
       // rebuild 前端预校验：缺必填项时不发送计划请求
       if(d.strategy === "rebuild"){
         if(!videoPath){ Canvas.toast("一键复刻必须连接源视频","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺源视频"}; }
-        // 产品图可选：有则参考，无则纯文生视频
-        if(!d.productTitle || !d.productTitle.trim()){ Canvas.toast("一键复刻必须填写产品标题","warn",4000); Canvas.store.updateNode(node.id,{planRunning:false}); return {ok:false,reason:"缺产品标题"}; }
+        // 产品图与标题均可选：不传时直接用 AI 拆解的分镜描述逐镜生成视频
       }
       const r=await Canvas.api.createPlan({
         strategy:d.strategy||"replace", storyboard:analyze.data.storyboard, report:analyze.data.report||{},
@@ -1505,7 +1504,7 @@ Canvas.actions = (function(){
     var hasProductToken = (inputs.images || []).some(function(img){
       return _isAssetToken(_safeAssetToken((img && img.data) || {}));
     });
-    if(hasGenReplace && !hasProductToken){
+    if(hasGenReplace && !hasProductToken && !d.is_rebuild){
       blockers.push({ key: "product_image", message: "计划包含替换镜头但缺少产品图，请连接产品图到工作台" });
     }
     return blockers;
