@@ -859,6 +859,13 @@ function showUpdateOverlay(version,message,force){
   document.getElementById('updateBtn').onclick=async()=>{
     document.getElementById('updateBtn').textContent='下载中...';
     document.getElementById('updateBtn').disabled=true;
+    if(force){ document.getElementById('updateLaterBtn')?.remove(); }
+    // 插入进度显示区
+    const prog=document.createElement('div');
+    prog.id='updateProgress';
+    prog.style.cssText='margin-top:16px;font-size:12px;color:#a8abc0;text-align:center';
+    prog.innerHTML='<div id="updateProgressBar" style="width:100%;height:6px;background:#2f3158;border-radius:3px;margin-bottom:8px"><div id="updateProgressFill" style="width:0%;height:100%;background:linear-gradient(90deg,#7764ff,#fa8b61);border-radius:3px;transition:width .3s"></div></div><div id="updateProgressText">准备下载…</div>';
+    box.appendChild(prog);
     if(window.electronAPI) await window.electronAPI.downloadUpdate();
   };
   if(!force){
@@ -872,8 +879,29 @@ if(window.electronAPI){
   window.electronAPI.onUpdateDownloaded(()=>{
     const btn=document.getElementById('updateBtn');
     if(btn){ btn.textContent='安装并重启'; btn.disabled=false; btn.onclick=()=>window.electronAPI.installUpdate(); }
+    const prog=document.getElementById('updateProgress');
+    if(prog) prog.innerHTML='<div style="font-size:12px;color:#7ee3b8">下载完成，点击安装并重启</div>';
     _updateDownloaded=true;
     toast('更新已下载，点击安装并重启','ok');
+  });
+  // 下载进度
+  window.electronAPI.onUpdateProgress((event,p)=>{
+    const fill=document.getElementById('updateProgressFill');
+    const text=document.getElementById('updateProgressText');
+    if(fill) fill.style.width=p.percent+'%';
+    if(text){
+      var mb=function(b){return b?(b/1024/1024).toFixed(1)+'MB':'?';};
+      var speed=p.bytesPerSecond?(p.bytesPerSecond/1024).toFixed(0)+'KB/s':'?';
+      text.innerHTML=p.percent+'% · '+mb(p.transferred)+' / '+mb(p.total)+' · '+speed;
+    }
+  });
+  // 下载错误
+  window.electronAPI.onUpdateError((event,e)=>{
+    const prog=document.getElementById('updateProgress');
+    if(prog) prog.innerHTML='<div style="font-size:12px;color:#ff6b6b">下载失败：'+(e.message||'未知错误')+'。建议手动下载安装包。</div>';
+    const btn=document.getElementById('updateBtn');
+    if(btn){ btn.textContent='重试'; btn.disabled=false; }
+    toast('更新下载失败，建议手动下载','error',5000);
   });
 }
 

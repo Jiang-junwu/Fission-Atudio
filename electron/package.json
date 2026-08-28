@@ -17,7 +17,8 @@
     "files": [
       "main.js",
       "preload.js",
-      "resources/**/*"
+      "resources/**/*",
+      "!resources/ffmpeg/**/*"
     ],
     "extraResources": [
       {

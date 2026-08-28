@@ -31,17 +31,40 @@ autoUpdater.on('update-available', (info) => {
 autoUpdater.on('update-not-available', () => {
   console.log('[updater] 当前是最新版本');
 });
+// 更新日志写入本地文件
+const updateLogPath = path.join(app.getPath('userData'), 'update.log');
+function _logUpdate(msg) {
+  const ts = new Date().toISOString();
+  const line = `[${ts}] ${msg}\n`;
+  console.log('[updater]', msg);
+  try { fs.appendFileSync(updateLogPath, line, 'utf-8'); } catch(e) {}
+}
+_logUpdate('updater initialized');
+
 autoUpdater.on('download-progress', (progress) => {
-  console.log(`[updater] 下载进度: ${Math.round(progress.percent)}%`);
+  _logUpdate(`download-progress: ${Math.round(progress.percent)}% | ${progress.transferred||0}/${progress.total||0} bytes | ${Math.round(progress.bytesPerSecond||0)/1024} KB/s`);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-progress', {
+      percent: Math.round(progress.percent || 0),
+      transferred: progress.transferred || 0,
+      total: progress.total || 0,
+      bytesPerSecond: progress.bytesPerSecond || 0,
+    });
+  }
 });
 autoUpdater.on('update-downloaded', () => {
-  console.log('[updater] 更新已下载，下次启动时自动安装');
+  _logUpdate('update downloaded successfully');
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-downloaded');
   }
 });
 autoUpdater.on('error', (err) => {
-  console.error('[updater] 更新错误:', err);
+  _logUpdate(`error: ${err && err.message ? err.message : String(err)}`);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-error', {
+      message: err && err.message ? err.message : String(err),
+    });
+  }
 });
 
 // IPC：前端请求检查更新
