@@ -2061,7 +2061,7 @@ async function pmSubmitText(rid,stepId,text,ratio,duration){
   try{
     toast('正在保存…');
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
-    if(r&&r.status==='ok'){ toast('提示词已保存','ok'); pmRenderRunDetail(rid); pmAutoExecuteStep(rid,stepId); }
+    if(r&&r.status==='ok'){ toast('提示词已保存','ok'); pmRenderRunDetail(rid); }
     else { toast((r&&r.message)||'保存失败','error'); }
   }catch(e){ toast('保存异常：'+e.message,'error'); }
 }
@@ -2108,7 +2108,7 @@ async function pmUploadInput(rid,stepId,file){
   try{
     toast('正在上传：'+file.name);
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
-    if(r&&r.status==='ok'){ toast('上传成功：'+file.name); pmRenderRunDetail(rid); pmAutoExecuteStep(rid,stepId); }
+    if(r&&r.status==='ok'){ toast('上传成功：'+file.name); pmRenderRunDetail(rid); }
     else { toast((r&&r.message)||'上传失败','error'); }
   }catch(e){ toast('上传失败：'+e.message,'error'); }
 }
