@@ -892,13 +892,23 @@ if(window.electronAPI){
     if(text){
       var mb=function(b){return b?(b/1024/1024).toFixed(1)+'MB':'?';};
       var speed=p.bytesPerSecond?(p.bytesPerSecond/1024).toFixed(0)+'KB/s':'?';
-      text.innerHTML=p.percent+'% · '+mb(p.transferred)+' / '+mb(p.total)+' · '+speed;
+      text.textContent=p.percent+'% · '+mb(p.transferred)+' / '+mb(p.total)+' · '+speed;
+      // 下载完成后显示校验/安装阶段
+      if(p.percent>=100 || p.stage==='preparing'){
+        text.textContent='正在校验和准备安装…';
+      }
     }
   });
   // 下载错误
   window.electronAPI.onUpdateError((event,e)=>{
     const prog=document.getElementById('updateProgress');
-    if(prog) prog.innerHTML='<div style="font-size:12px;color:#ff6b6b">下载失败：'+(e.message||'未知错误')+'。建议手动下载安装包。</div>';
+    if(prog){
+      prog.innerHTML='';
+      var errDiv=document.createElement('div');
+      errDiv.style.cssText='font-size:12px;color:#ff6b6b';
+      errDiv.textContent='下载失败：'+(e.message||'未知错误')+'。建议手动下载安装包。';
+      prog.appendChild(errDiv);
+    }
     const btn=document.getElementById('updateBtn');
     if(btn){ btn.textContent='重试'; btn.disabled=false; }
     toast('更新下载失败，建议手动下载','error',5000);

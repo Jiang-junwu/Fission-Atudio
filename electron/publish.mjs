@@ -317,6 +317,26 @@ if (doUpload) {
     process.exit(1);
   }
 
+  // ── 4b. 上传 dist 目录里所有历史 blockmap（让旧版本差分更新可获取）──
+  try {
+    const { readdirSync: _rd } = await import('node:fs');
+    const oldBlockmaps = _rd(distDir).filter(f => f.endsWith('.exe.blockmap') && f !== blockmapName);
+    for (const bm of oldBlockmaps) {
+      try {
+        const bmData = readFileSync(join(distDir, bm));
+        await got.post(`${uploadUrlBase}?name=${encodeURIComponent(bm)}`, {
+          headers: { ...GH_HEADERS, 'Content-Type': 'application/octet-stream' },
+          body: bmData,
+        }).json();
+        console.log(`  ✓ 上传历史 blockmap: ${bm}`);
+      } catch (e2) {
+        console.log(`  ⚠ 跳过历史 blockmap: ${bm}`);
+      }
+    }
+  } catch (e) {
+    console.log('  ⚠ 历史 blockmap 上传跳过');
+  }
+
   // ── 5. 全部验证通过，PATCH Release 设为正式发布 ──
   async function publishRelease() {
     return got.patch(`${GH_API}/releases/${releaseId}`, {

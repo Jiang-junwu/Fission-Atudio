@@ -17,6 +17,16 @@ const BACKEND_HOST = '127.0.0.1';
 autoUpdater.autoDownload = false;   // 不自动下载，由前端控制
 autoUpdater.autoInstallOnAppQuit = true;
 
+// 配置 updater 日志：electron-updater 内部日志（含差分/回退信息）写入文件
+const updateLogPath = path.join(app.getPath('userData'), 'update.log');
+const _fsStream = fs.createWriteStream(updateLogPath, { flags: 'a' });
+autoUpdater.logger = {
+  info: (msg) => { _fsStream.write(`[INFO] ${msg}\n`); console.log('[updater]', msg); },
+  warn: (msg) => { _fsStream.write(`[WARN] ${msg}\n`); console.warn('[updater]', msg); },
+  debug: (msg) => { _fsStream.write(`[DEBUG] ${msg}\n`); },
+  error: (msg) => { _fsStream.write(`[ERROR] ${msg}\n`); console.error('[updater]', msg); },
+};
+
 let _updateInfo = null;
 
 autoUpdater.on('update-available', (info) => {
@@ -31,15 +41,7 @@ autoUpdater.on('update-available', (info) => {
 autoUpdater.on('update-not-available', () => {
   console.log('[updater] 当前是最新版本');
 });
-// 更新日志写入本地文件
-const updateLogPath = path.join(app.getPath('userData'), 'update.log');
-function _logUpdate(msg) {
-  const ts = new Date().toISOString();
-  const line = `[${ts}] ${msg}\n`;
-  console.log('[updater]', msg);
-  try { fs.appendFileSync(updateLogPath, line, 'utf-8'); } catch(e) {}
-}
-_logUpdate('updater initialized');
+// 旧 _logUpdate 已被 autoUpdater.logger 替代
 
 autoUpdater.on('download-progress', (progress) => {
   _logUpdate(`download-progress: ${Math.round(progress.percent)}% | ${progress.transferred||0}/${progress.total||0} bytes | ${Math.round(progress.bytesPerSecond||0)/1024} KB/s`);
@@ -53,13 +55,11 @@ autoUpdater.on('download-progress', (progress) => {
   }
 });
 autoUpdater.on('update-downloaded', () => {
-  _logUpdate('update downloaded successfully');
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-downloaded');
   }
 });
 autoUpdater.on('error', (err) => {
-  _logUpdate(`error: ${err && err.message ? err.message : String(err)}`);
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-error', {
       message: err && err.message ? err.message : String(err),
@@ -103,6 +103,10 @@ ipcMain.handle('download-update', async () => {
 
 // IPC：前端请求安装更新（会退出应用）
 ipcMain.handle('install-update', async () => {
+  // 通知前端：正在准备安装
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-progress', { percent: 100, stage: 'preparing' });
+  }
   // 先通知后端持久化任务状态
   try {
     await _notifyBackendPrepareExit();
