@@ -1931,6 +1931,15 @@ async function pmRenderRunDetail(rid,silent){
       html+='<div style="margin-bottom:16px;text-align:center"><button class="primary" style="font-size:14px;padding:10px 28px" onclick="pmStartRun(\''+rid+'\')">'+(run.workflow_mode==='automation'?'一键生成':'开始执行')+'</button></div>';
     }
 
+    // 检查输入步骤是否都就绪
+    var inputSteps=steps.filter(function(s){ return s.node_type==='image_ref'||s.node_type==='text_input'; });
+    var inputReady=inputSteps.length>0 && inputSteps.every(function(s){ return s.status==='completed'; });
+    var genStep=steps.find(function(s){ return s.node_type==='free_generate'; });
+    var genPending=genStep && (genStep.status==='pending'||genStep.status==='ready');
+    if(inputReady && genPending && run.status!=='running' && run.status!=='completed'){
+      html+='<div style="margin:16px 0;text-align:center"><button class="primary" style="font-size:15px;padding:12px 36px" onclick="pmGenerateFreeVideo(\''+rid+'\',\''+genStep.step_id+'\')">生成视频</button></div>';
+    }
+
     // 步骤卡片（横向不换行）
     html+='<div class="pm-run-steps">';
     steps.forEach(function(s,i){
@@ -2045,7 +2054,7 @@ async function pmSubmitText(rid,stepId,text){
   try{
     toast('正在保存…');
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
-    if(r&&r.status==='ok'){ toast('提示词已保存','ok'); pmRenderRunDetail(rid); }
+    if(r&&r.status==='ok'){ toast('提示词已保存','ok'); pmRenderRunDetail(rid); pmAutoExecuteStep(rid,stepId); }
     else { toast((r&&r.message)||'保存失败','error'); }
   }catch(e){ toast('保存异常：'+e.message,'error'); }
 }
@@ -2056,6 +2065,22 @@ async function pmRemoveInput(rid,stepId,inputId){
     if(r&&r.status==='ok'){ toast('已移除','ok'); pmRenderRunDetail(rid); }
     else { toast((r&&r.message)||'移除失败','error'); }
   }catch(e){ toast('移除异常：'+e.message,'error'); }
+}
+
+async function pmAutoExecuteStep(rid,stepId){
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid+'/steps/'+stepId+'/execute',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ pmRenderRunDetail(rid); }
+  }catch(e){}
+}
+
+async function pmGenerateFreeVideo(rid,stepId){
+  toast('正在生成视频…');
+  try{
+    var r=await fetch('/api/workflows/runs/'+rid+'/steps/'+stepId+'/execute',{method:'POST'}).then(r=>r.json());
+    if(r&&r.status==='ok'){ toast('生成任务已启动','ok'); pmRenderRunDetail(rid); }
+    else { toast((r&&r.message)||'生成失败','error'); }
+  }catch(e){ toast('生成异常：'+e.message,'error'); }
 }
 
 async function pmUploadInput(rid,stepId,file){
@@ -2076,7 +2101,7 @@ async function pmUploadInput(rid,stepId,file){
   try{
     toast('正在上传：'+file.name);
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
-    if(r&&r.status==='ok'){ toast('上传成功：'+file.name); pmRenderRunDetail(rid); }
+    if(r&&r.status==='ok'){ toast('上传成功：'+file.name); pmRenderRunDetail(rid); pmAutoExecuteStep(rid,stepId); }
     else { toast((r&&r.message)||'上传失败','error'); }
   }catch(e){ toast('上传失败：'+e.message,'error'); }
 }
