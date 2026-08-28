@@ -462,39 +462,38 @@ Canvas.store = (function(){
       }
       await this.newProject("fission studio 画布");
     },
-    // 旧布局迁移：删除废弃 result 节点 + 为每个 strategy 补建 audio_workbench
-    function _migrateLegacyNodes(state){
-      var migrated = false;
+    loadProject(doc){
+      state.projectId = doc.project_id; state.name = doc.name||"未命名画布";
+      state.viewport = doc.viewport||{x:0,y:0,zoom:1};
+      state.schemaVersion = doc.schema_version||1;
+      state.nodes = (doc.nodes||[]).map(n=>Object.assign({},n,{data:Object.assign({},n.data)}));
+      state.edges = (doc.edges||[]).map(e=>Object.assign({},e));
+      // === 旧布局迁移：删除废弃的 result 节点，为 strategy 补建 audio_workbench ===
+      var _migrated = false;
       // 1. 删除 result 节点及其连线
-      var resultIds = state.nodes.filter(function(n){ return n.type==="result"; }).map(function(n){ return n.id; });
-      if(resultIds.length){
-        var resultSet = new Set(resultIds);
-        state.nodes = state.nodes.filter(function(n){ return !resultSet.has(n.id); });
-        state.edges = state.edges.filter(function(e){ return !resultSet.has(e.source) && !resultSet.has(e.target); });
-        migrated = true;
+      var _resultIds = state.nodes.filter(function(n){ return n.type==="result"; }).map(function(n){ return n.id; });
+      if(_resultIds.length){
+        var _resultSet = new Set(_resultIds);
+        state.nodes = state.nodes.filter(function(n){ return !_resultSet.has(n.id); });
+        state.edges = state.edges.filter(function(e){ return !_resultSet.has(e.source) && !_resultSet.has(e.target); });
+        _migrated = true;
       }
-      // 2. 为每个 strategy 节点补建 audio_workbench（如果没有连着的）
+      // 2. 为每个 strategy 节点补建 audio_workbench
       state.nodes.forEach(function(n){
         if(n.type !== "strategy") return;
-        // 检查是否已有 audio_workbench 连着
-        var hasAw = state.edges.some(function(e){
+        var _hasAw = state.edges.some(function(e){
           return e.source===n.id && e.sourceHandle==="plan" &&
             state.nodes.some(function(t){ return t.id===e.target && t.type==="audio_workbench"; });
         });
-        if(hasAw) return;
-        // 也检查是否已有 editing_workbench 连着（有就补建 audio_workbench）
-        var hasWb = state.edges.some(function(e){
+        if(_hasAw) return;
+        var _hasWb = state.edges.some(function(e){
           return e.source===n.id && e.sourceHandle==="plan" &&
             state.nodes.some(function(t){ return t.id===e.target && t.type==="editing_workbench"; });
         });
-        // 只在有 plan 或 editing_workbench 时才补建（避免没生成计划的策略节点）
-        if(!hasWb && !(n.data && n.data.plan && n.data.plan.plan_id)) return;
-        // 创建 audio_workbench
-        var awId = "aw_" + Date.now() + "_" + Math.random().toString(36).slice(2,8);
-        var awX = (n.x||0) + 280;
-        var awY = (n.y||0) + 220;
+        if(!_hasWb && !(n.data && n.data.plan && n.data.plan.plan_id)) return;
+        var _awId = "aw_" + Date.now() + "_" + Math.random().toString(36).slice(2,8);
         state.nodes.push({
-          id: awId, type: "audio_workbench", x: awX, y: awY,
+          id: _awId, type: "audio_workbench", x: (n.x||0)+280, y: (n.y||0)+220,
           data: {
             title: "配音工作台", plan_id: "",
             generationShots: [],
@@ -507,35 +506,21 @@ Canvas.store = (function(){
         });
         state.edges.push({
           id: "e_" + Date.now() + "_" + Math.random().toString(36).slice(2,8),
-          source: n.id, sourceHandle: "plan", target: awId, targetHandle: "plan",
+          source: n.id, sourceHandle: "plan", target: _awId, targetHandle: "plan",
           kind: Canvas.EDGE_KIND ? Canvas.EDGE_KIND.DATA : "data",
         });
-        // 如果 strategy 有 editing_workbench，同步 audio_workbench 的 plan_id
-        if(hasWb){
-          var wbEdge = state.edges.find(function(e){ return e.source===n.id && e.sourceHandle==="plan" && state.nodes.some(function(t){ return t.id===e.target && t.type==="editing_workbench"; }); });
-          if(wbEdge){
-            var wbNode = state.nodes.find(function(t){ return t.id===wbEdge.target; });
-            if(wbNode && wbNode.data){
-              var awNode = state.nodes.find(function(t){ return t.id===awId; });
-              if(awNode) awNode.data.plan_id = wbNode.data.plan_id || "";
+        if(_hasWb){
+          var _wbEdge = state.edges.find(function(e){ return e.source===n.id && e.sourceHandle==="plan" && state.nodes.some(function(t){ return t.id===e.target && t.type==="editing_workbench"; }); });
+          if(_wbEdge){
+            var _wbNode = state.nodes.find(function(t){ return t.id===_wbEdge.target; });
+            if(_wbNode && _wbNode.data){
+              var _awNode = state.nodes.find(function(t){ return t.id===_awId; });
+              if(_awNode) _awNode.data.plan_id = _wbNode.data.plan_id || "";
             }
           }
         }
-        migrated = true;
+        _migrated = true;
       });
-      if(migrated){
-        try{ console.log("[migrate] 旧布局已迁移：删除 result 节点 + 补建 audio_workbench"); }catch(e){}
-      }
-    }
-
-    loadProject(doc){
-      state.projectId = doc.project_id; state.name = doc.name||"未命名画布";
-      state.viewport = doc.viewport||{x:0,y:0,zoom:1};
-      state.schemaVersion = doc.schema_version||1;
-      state.nodes = (doc.nodes||[]).map(n=>Object.assign({},n,{data:Object.assign({},n.data)}));
-      state.edges = (doc.edges||[]).map(e=>Object.assign({},e));
-      // === 旧布局迁移：删除废弃的 result 节点，为 strategy 补建 audio_workbench ===
-      _migrateLegacyNodes(state);
       state.selectedIds = new Set(); state.undo=[]; state.redo=[]; state.dirty=false; state.saveStatus="saved";
       try{ localStorage.setItem("cv:lastProject", state.projectId); }catch(e){}
       renderFn();
