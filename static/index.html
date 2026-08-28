@@ -1963,6 +1963,7 @@ async function pmRenderRunDetail(rid,silent){
         var label=isVideo?'选择参考视频':'选择产品图片';
         uploadHtml='<div style="margin-top:8px">'+
           '<input type="file" accept="'+accept+'" id="pmUpload_'+s.step_id+'" style="display:none" onchange="pmUploadInput(\''+rid+'\',\''+s.step_id+'\')">'+
+          '<div id="pmLocalPreview_'+s.step_id+'" style="display:none;margin-top:6px"></div>'+
           '<button class="cv-tb-btn" style="font-size:11px;padding:4px 10px" onclick="document.getElementById(\'pmUpload_'+s.step_id+'\').click()">上传 '+label+'</button>'+
           '</div>';
       }
@@ -2042,8 +2043,18 @@ async function pmSubmitText(rid,stepId){
 
 async function pmUploadInput(rid,stepId){
   var inp=document.getElementById('pmUpload_'+stepId);
-  if(!inp||!inp.files||!inp.files[0]){ return; }
+  if(!inp||!inp.files||!inp.files[0]){ toast('请先选择文件','warn'); return; }
   var f=inp.files[0];
+  // 本地预览（立即显示）
+  var previewEl=document.getElementById('pmLocalPreview_'+stepId);
+  if(previewEl && f.type.startsWith('image/')){
+    var reader=new FileReader();
+    reader.onload=function(e){
+      previewEl.innerHTML='<div style="width:100%;height:80px;background-image:url(\''+e.target.result+'\');background-size:cover;border-radius:6px"></div><div style="font-size:10px;color:var(--muted);margin-top:2px">'+f.name+'</div>';
+      previewEl.style.display='block';
+    };
+    reader.readAsDataURL(f);
+  }
   var fd=new FormData();
   fd.append('file',f);
   fd.append('step_id',stepId);
@@ -2051,8 +2062,8 @@ async function pmUploadInput(rid,stepId){
     toast('正在上传：'+f.name);
     var r=await fetch('/api/workflows/runs/'+rid+'/inputs',{method:'POST',body:fd}).then(r=>r.json());
     if(r&&r.status==='ok'){ toast('上传成功：'+f.name); pmRenderRunDetail(rid); }
-    else { toast((r&&r.message)||'上传失败'); }
-  }catch(e){ toast('上传失败：'+e.message); }
+    else { toast((r&&r.message)||'上传失败','error'); }
+  }catch(e){ toast('上传失败：'+e.message,'error'); }
   inp.value='';
 }
 
