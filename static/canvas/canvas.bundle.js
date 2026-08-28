@@ -4315,6 +4315,104 @@ Canvas.view = (function(){
   }
 
   function renderNodeBody(node){
+  // 配音工作台节点渲染（独立节点，非全屏）
+  function _renderAudioWorkbench(node, box){
+    var d=node.data||{};
+    var wbNode=node; // 配音工作台自身就是 wbNode
+    var genShots=d.generationShots||[];
+
+    // 成片预览
+    var preview=Canvas.h("div",{class:"cv-wb-preview",style:"margin-bottom:8px"});
+    if(d.masterUrl){
+      preview.appendChild(Canvas.h("video",{src:d.masterUrl,controls:true,preload:"metadata",style:"width:100%;max-height:200px;border-radius:8px;background:#000"}));
+    } else if(d.renderStatus==="running"){
+      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"渲染中…"));
+    } else {
+      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"成片预览 — 渲染后显示"));
+    }
+    box.appendChild(preview);
+
+    // 渲染状态
+    var renderSt=d.renderStatus||"idle";
+    var stColor=renderSt==="ok"?"#7ee3b8":(renderSt==="running"?"#7ee3b8":(renderSt==="failed"?"#ff6b6b":"#a0a3c8"));
+    var stText={idle:"待渲染",running:"渲染中…",ok:"✅ 渲染成功",failed:"❌ 渲染失败"}[renderSt]||renderSt;
+    box.appendChild(Canvas.h("div",{class:"cv-wb-meta",style:"color:"+stColor},"渲染："+stText+(d.renderError?(" · "+String(d.renderError).slice(0,60)):"")));
+
+    // 音频模式
+    var audioRow=Canvas.h("div",{class:"cv-wb-param-row"});
+    audioRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"音频"));
+    var audioMode=d.audioMode||"reuse_original";
+    if(audioMode==="resynthesize") audioMode="regenerate";
+    if(d.is_rebuild && (!d.audioMode)) audioMode="mute";
+    var audioSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{audioMode:e.target.value}); Canvas.view.render(); }});
+    [["reuse_original","复用原声（默认）"],["mute","静音（无音轨）"],["regenerate","重新配音（尚未配置）"]].forEach(function(o){
+      var op=Canvas.h("option",{value:o[0]},o[1]);
+      if(audioMode===o[0]) op.selected=true;
+      if(o[0]==="regenerate") op.disabled=true;
+      audioSel.appendChild(op);
+    });
+    audioRow.appendChild(audioSel);
+    if(d.is_rebuild || (d.audio_policy && d.audio_policy.dubbing === "unavailable")){
+      if(audioMode === "reuse_original"){
+        audioRow.appendChild(Canvas.h("span",{class:"cv-wb-warn-text"},"原声内容可能与新脚本不一致（旧产品口播），请谨慎使用。"));
+      } else if(audioMode === "mute"){
+        audioRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"已静音（无真实配音服务）"));
+      } else {
+        audioRow.appendChild(Canvas.h("span",{class:"cv-wb-warn-text"},"重新配音尚未配置，无法使用。"));
+      }
+    } else {
+      audioRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"最终 EDL 使用原视频受控 token 作为音轨源"));
+    }
+    box.appendChild(audioRow);
+
+    // 字幕模式
+    var subRow=Canvas.h("div",{class:"cv-wb-param-row"});
+    subRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"字幕"));
+    var subMode=d.subtitleMode||"preserve_original";
+    var subSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{subtitleMode:e.target.value}); Canvas.actions._syncWorkbenchEdl(wbNode); Canvas.view.render(); }});
+    var subOptions=[["preserve_original","保留原片字幕（默认）"],["overlay_transcript","叠加拆解转录字幕"],["regenerate","从新脚本生成字幕"],["none","不新增字幕"]];
+    if(d.is_rebuild){ subOptions=[["regenerate","从新脚本生成字幕（默认）"],["reuse_original","保留原片字幕"],["none","不新增字幕"]]; }
+    subOptions.forEach(function(o){
+      var op=Canvas.h("option",{value:o[0]},o[1]);
+      if(subMode===o[0]) op.selected=true;
+      subSel.appendChild(op);
+    });
+    subRow.appendChild(subSel);
+    if(subMode==="overlay_transcript"){
+      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从拆解转录生成字幕（可编辑）"));
+    } else if(subMode==="regenerate"){
+      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从重写脚本的口播段落生成字幕"));
+    }
+    box.appendChild(subRow);
+
+    // 参数
+    var gs2=d.generationSettings||{};
+    var paramRow=Canvas.h("div",{class:"cv-wb-param-row"});
+    paramRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"参数"));
+    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-val"},"PicoSpark Video"));
+    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-sep"},"|"));
+    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-val"},"9:16 竖屏"));
+    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-sep"},"|"));
+    var failSel=Canvas.h("select",{style:"font-size:11px",onchange:function(e){ var ngs=Object.assign({},wbNode.data.generationSettings||{},{failure_strategy:e.target.value}); Canvas.store.updateNode(wbNode.id,{generationSettings:ngs}); }});
+    [["stop_on_error","遇错停止"],["continue_on_error","继续其他镜头"]].forEach(function(o){
+      var op=Canvas.h("option",{value:o[0]},o[1]);
+      if((gs2.failure_strategy||"stop_on_error")===o[0]) op.selected=true;
+      failSel.appendChild(op);
+    });
+    paramRow.appendChild(failSel);
+    box.appendChild(paramRow);
+
+    // 按钮区
+    var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
+    var batchLabel="批量生成视频";
+    var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},batchLabel);
+    var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"仅渲染导出");
+    if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
+    btnRow.appendChild(batchBtn);
+    btnRow.appendChild(renderBtn);
+    box.appendChild(btnRow);
+  }
+
 
   // 统一 sanitize：去除技术名词，旧数据标记为旧版
   function sanitizeVisualText(text){
@@ -4807,103 +4905,6 @@ Canvas.workbench = (function(){
     body.appendChild(upperSection);
   }
 
-  // 配音工作台节点渲染（独立节点，非全屏）
-  function _renderAudioWorkbench(node, box){
-    var d=node.data||{};
-    var wbNode=node; // 配音工作台自身就是 wbNode
-    var genShots=d.generationShots||[];
-
-    // 成片预览
-    var preview=Canvas.h("div",{class:"cv-wb-preview",style:"margin-bottom:8px"});
-    if(d.masterUrl){
-      preview.appendChild(Canvas.h("video",{src:d.masterUrl,controls:true,preload:"metadata",style:"width:100%;max-height:200px;border-radius:8px;background:#000"}));
-    } else if(d.renderStatus==="running"){
-      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"渲染中…"));
-    } else {
-      preview.appendChild(Canvas.h("div",{class:"cv-wb-preview-empty"},"成片预览 — 渲染后显示"));
-    }
-    box.appendChild(preview);
-
-    // 渲染状态
-    var renderSt=d.renderStatus||"idle";
-    var stColor=renderSt==="ok"?"#7ee3b8":(renderSt==="running"?"#7ee3b8":(renderSt==="failed"?"#ff6b6b":"#a0a3c8"));
-    var stText={idle:"待渲染",running:"渲染中…",ok:"✅ 渲染成功",failed:"❌ 渲染失败"}[renderSt]||renderSt;
-    box.appendChild(Canvas.h("div",{class:"cv-wb-meta",style:"color:"+stColor},"渲染："+stText+(d.renderError?(" · "+String(d.renderError).slice(0,60)):"")));
-
-    // 音频模式
-    var audioRow=Canvas.h("div",{class:"cv-wb-param-row"});
-    audioRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"音频"));
-    var audioMode=d.audioMode||"reuse_original";
-    if(audioMode==="resynthesize") audioMode="regenerate";
-    if(d.is_rebuild && (!d.audioMode)) audioMode="mute";
-    var audioSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{audioMode:e.target.value}); Canvas.view.render(); }});
-    [["reuse_original","复用原声（默认）"],["mute","静音（无音轨）"],["regenerate","重新配音（尚未配置）"]].forEach(function(o){
-      var op=Canvas.h("option",{value:o[0]},o[1]);
-      if(audioMode===o[0]) op.selected=true;
-      if(o[0]==="regenerate") op.disabled=true;
-      audioSel.appendChild(op);
-    });
-    audioRow.appendChild(audioSel);
-    if(d.is_rebuild || (d.audio_policy && d.audio_policy.dubbing === "unavailable")){
-      if(audioMode === "reuse_original"){
-        audioRow.appendChild(Canvas.h("span",{class:"cv-wb-warn-text"},"原声内容可能与新脚本不一致（旧产品口播），请谨慎使用。"));
-      } else if(audioMode === "mute"){
-        audioRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"已静音（无真实配音服务）"));
-      } else {
-        audioRow.appendChild(Canvas.h("span",{class:"cv-wb-warn-text"},"重新配音尚未配置，无法使用。"));
-      }
-    } else {
-      audioRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"最终 EDL 使用原视频受控 token 作为音轨源"));
-    }
-    box.appendChild(audioRow);
-
-    // 字幕模式
-    var subRow=Canvas.h("div",{class:"cv-wb-param-row"});
-    subRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"字幕"));
-    var subMode=d.subtitleMode||"preserve_original";
-    var subSel=Canvas.h("select",{onchange:function(e){ Canvas.store.updateNode(wbNode.id,{subtitleMode:e.target.value}); Canvas.actions._syncWorkbenchEdl(wbNode); Canvas.view.render(); }});
-    var subOptions=[["preserve_original","保留原片字幕（默认）"],["overlay_transcript","叠加拆解转录字幕"],["regenerate","从新脚本生成字幕"],["none","不新增字幕"]];
-    if(d.is_rebuild){ subOptions=[["regenerate","从新脚本生成字幕（默认）"],["reuse_original","保留原片字幕"],["none","不新增字幕"]]; }
-    subOptions.forEach(function(o){
-      var op=Canvas.h("option",{value:o[0]},o[1]);
-      if(subMode===o[0]) op.selected=true;
-      subSel.appendChild(op);
-    });
-    subRow.appendChild(subSel);
-    if(subMode==="overlay_transcript"){
-      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从拆解转录生成字幕（可编辑）"));
-    } else if(subMode==="regenerate"){
-      subRow.appendChild(Canvas.h("span",{class:"cv-wb-hint-text"},"将从重写脚本的口播段落生成字幕"));
-    }
-    box.appendChild(subRow);
-
-    // 参数
-    var gs2=d.generationSettings||{};
-    var paramRow=Canvas.h("div",{class:"cv-wb-param-row"});
-    paramRow.appendChild(Canvas.h("label",{class:"cv-wb-param-label"},"参数"));
-    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-val"},"PicoSpark Video"));
-    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-sep"},"|"));
-    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-val"},"9:16 竖屏"));
-    paramRow.appendChild(Canvas.h("span",{class:"cv-wb-param-sep"},"|"));
-    var failSel=Canvas.h("select",{style:"font-size:11px",onchange:function(e){ var ngs=Object.assign({},wbNode.data.generationSettings||{},{failure_strategy:e.target.value}); Canvas.store.updateNode(wbNode.id,{generationSettings:ngs}); }});
-    [["stop_on_error","遇错停止"],["continue_on_error","继续其他镜头"]].forEach(function(o){
-      var op=Canvas.h("option",{value:o[0]},o[1]);
-      if((gs2.failure_strategy||"stop_on_error")===o[0]) op.selected=true;
-      failSel.appendChild(op);
-    });
-    paramRow.appendChild(failSel);
-    box.appendChild(paramRow);
-
-    // 按钮区
-    var btnRow=Canvas.h("div",{class:"cv-wb-btn-row"});
-    var batchLabel="批量生成视频";
-    var batchBtn=Canvas.h("button",{class:"cv-tb-btn auto",onclick:function(){ Canvas.actions.batchGenerateWorkbench(wbNode); }},batchLabel);
-    var renderBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.actions.runWorkbenchRender(wbNode); }},"仅渲染导出");
-    if(renderSt==="running"){ batchBtn.disabled=true; renderBtn.disabled=true; }
-    btnRow.appendChild(batchBtn);
-    btnRow.appendChild(renderBtn);
-    box.appendChild(btnRow);
-  }
 
   // 渲染单个分镜生成卡片：原参考图 | 锚点图 | 分镜视频
   function renderGenShotCard(gs,i,wbNode){
