@@ -16,7 +16,7 @@
  *   3. electron-builder 已安装
  */
 
-import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, rmSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,8 +86,8 @@ if (!skipBuild) {
 console.log(`[3/3] 发布前检查...`);
 
 const distDir = join(__dirname, 'dist');
-const setupExeName = `Fission Studio Setup ${version}.exe`;
-const blockmapName = `Fission Studio Setup ${version}.exe.blockmap`;
+const setupExeName = `FissionStudio-Setup-${version}.exe`;
+const blockmapName = `FissionStudio-Setup-${version}.exe.blockmap`;
 const latestYmlName = 'latest.yml';
 
 const setupExePath = join(distDir, setupExeName);
@@ -238,8 +238,9 @@ if (doUpload) {
   let uploadFailed = false;
 
   for (const file of requiredFiles) {
-    // 跳过已存在且大小匹配的文件
-    const existing = existingAssets.find(a => a.name === file.name);
+    // 跳过已存在且大小匹配的文件（归一化名称匹配）
+    const normName = (s) => s.replace(/\s+/g, '.').replace(/\./g, '.').toLowerCase();
+    const existing = existingAssets.find(a => normName(a.name) === normName(file.name));
     const localSize = statSync(file.path).size;
     if (existing && existing.size === localSize) {
       console.log(`  ✓ 已存在且大小一致，跳过: ${file.name}`);
@@ -292,8 +293,11 @@ if (doUpload) {
     process.exit(1);
   }
 
+  // 归一化文件名匹配：GitHub 可能把空格替换成点号
+  const normName = (s) => s.replace(/\s+/g, '.').replace(/\./g, '.').toLowerCase();
+
   for (const file of requiredFiles) {
-    const remote = remoteAssets.find(a => a.name === file.name);
+    const remote = remoteAssets.find(a => normName(a.name) === normName(file.name));
     if (!remote) {
       console.error(`  ✗ 资产缺失: ${file.name}`);
       verifyFailed = true;
@@ -314,15 +318,52 @@ if (doUpload) {
   }
 
   // ── 5. 全部验证通过，PATCH Release 设为正式发布 ──
-  try {
-    await got.patch(`${GH_API}/releases/${releaseId}`, {
+  async function publishRelease() {
+    return got.patch(`${GH_API}/releases/${releaseId}`, {
       headers: GH_HEADERS,
-      json: { draft: false },
+      json: { draft: false, make_latest: 'true' },
+      throwHttpErrors: false,
     }).json();
+  }
+
+  let publishResult = await publishRelease();
+  if (publishResult && publishResult.draft === false) {
     console.log(`  ✓ Release 已正式发布: ${RELEASE_REPO_URL}/releases/tag/${TAG}`);
-  } catch (e) {
-    console.error('  ✗ 公开 Release 失败（资产已上传，仍为草稿）:', e.message);
-    process.exit(1);
+  } else {
+    // 422 "Repository is empty" — 仓库无 commit，无法公开 Release
+    // 用 git 命令行初始化仓库 + 创建 tag，然后重试
+    console.log('  ℹ 公开失败，尝试初始化仓库...');
+    const { execSync } = await import('node:child_process');
+    const tmpDir = join(process.env.TEMP || '/tmp', `fission_pub_${Date.now()}`);
+    try {
+      execSync(`git init`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git config user.name "Fission Studio Publisher"`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git config user.email "publisher@fission.studio"`, { cwd: tmpDir, stdio: 'pipe' });
+      writeFileSync(join(tmpDir, 'README.md'), '# Fission Studio\n\n更新仓库：存放安装包和 latest.yml。\n');
+      execSync(`git add README.md`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git commit -m "initial commit"`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git branch -M main`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git tag ${TAG}`, { cwd: tmpDir, stdio: 'pipe' });
+      const remoteUrl = `https://${token}@github.com/${RELEASE_REPO}.git`;
+      execSync(`git remote add origin ${remoteUrl}`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git push -u origin main`, { cwd: tmpDir, stdio: 'pipe' });
+      execSync(`git push origin ${TAG}`, { cwd: tmpDir, stdio: 'pipe' });
+      console.log('  ✓ 仓库已初始化，重新公开 Release...');
+    } catch (initErr) {
+      console.error('  ✗ 仓库初始化失败:', initErr.message);
+      console.error('    Release 保持草稿状态，请手动初始化仓库后重新运行。');
+      process.exit(1);
+    } finally {
+      try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+    }
+    // 重试公开
+    publishResult = await publishRelease();
+    if (publishResult && publishResult.draft === false) {
+      console.log(`  ✓ Release 已正式发布: ${RELEASE_REPO_URL}/releases/tag/${TAG}`);
+    } else {
+      console.error('  ✗ 公开 Release 失败（资产已上传，仍为草稿）:', JSON.stringify(publishResult));
+      process.exit(1);
+    }
   }
 } else {
   console.log('\n--- 跳过 GitHub 上传（未指定 --upload）---');
