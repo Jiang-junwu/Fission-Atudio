@@ -3123,12 +3123,16 @@ def _ensure_default_templates():
         },
         "tplfree001": {
             "name": "自由创作",
-            "description": "只有视频素材和产品图，自由连线创作",
+            "description": "上传产品图 + 输入提示词 → PicoSpark 生成视频",
             "nodes": [
-                {"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}},
-                {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}},
+                {"type": "image_ref", "x": 80, "y": 100, "data": {"title": "上传产品图"}},
+                {"type": "text_input", "x": 80, "y": 350, "data": {"title": "输入提示词"}},
+                {"type": "free_generate", "x": 400, "y": 200, "data": {"title": "生成视频"}},
             ],
-            "edges": [],
+            "edges": [
+                {"source": 0, "sourceHandle": "image", "target": 2, "targetHandle": "image"},
+                {"source": 1, "sourceHandle": "text", "target": 2, "targetHandle": "text"},
+            ],
         },
     }
     for tid, tpl in templates.items():
@@ -4133,6 +4137,8 @@ NODE_TYPE_LABELS = {
     "shot": "分镜生成",
     "compose": "合成成片",
     "editing_workbench": "音轨与字幕",
+    "text_input": "输入提示词",
+    "free_generate": "生成视频",
 }
 
 _FAKE_EXECUTOR = False  # 已移除假执行器
@@ -4475,6 +4481,18 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
                            name, url, provenance_key=f"upload:{asset_id}")
         return {"status": "completed", "result": _wf_asset_ref(asset_id, "image", name, url), "error": None}
 
+    # 2b. text_input: 从输入中取得提示词文本
+    if node_type == "text_input":
+        inputs = _wf_get_run_inputs(run_doc, step_id)
+        text_input = None
+        for inp in inputs:
+            if inp.get("kind") == "text":
+                text_input = inp
+                break
+        if not text_input:
+            return {"status": "waiting_input", "result": None, "error": "等待输入提示词"}
+        return {"status": "completed", "result": {"text": text_input.get("text", ""), "kind": "text"}, "error": None}
+
     # 3. analyze: 复用现有 AI 拆解
     if node_type == "analyze":
         video_ref = _wf_get_step_input(run_doc, step_id, "video")
@@ -4571,6 +4589,51 @@ def _real_execute_step(step_state, run_doc, workflow_doc):
             }
         except Exception as e:
             return {"status": "failed", "result": None, "error": f"计划创建失败：{e}"}
+
+    # 4b. free_generate: 自由生成视频（提示词 + 可选产品图 → PicoSpark）
+    if node_type == "free_generate":
+        text_ref = _wf_get_step_input(run_doc, step_id, "text")
+        if not text_ref or not text_ref.get("text"):
+            return {"status": "waiting_input", "result": None, "error": "等待提示词"}
+        prompt = text_ref.get("text", "")
+        image_ref = _wf_get_step_input(run_doc, step_id, "image")
+        reference_image_path = ""
+        if image_ref and image_ref.get("asset_id"):
+            resolved = _resolve_canvas_image_token(f"/asset:{image_ref['asset_id']}")
+            if resolved:
+                reference_image_path = str(resolved)
+        try:
+            from modules.providers import PicoSparkVideoProvider
+            provider = PicoSparkVideoProvider()
+            pstatus = provider.status()
+            if not pstatus["available"]:
+                return {"status": "failed", "result": None, "error": "PicoSpark 视频不可用：" + pstatus.get("reason", "")}
+            submit_result = provider.submit(prompt, reference_image_path=reference_image_path or None, duration=5)
+            if submit_result.get("status") != "ok":
+                return {"status": "failed", "result": None, "error": submit_result.get("error", "提交失败")}
+            task_id = submit_result.get("taskId", "")
+            import time as _time
+            for _ in range(120):
+                _time.sleep(5)
+                poll_result = provider.poll(task_id)
+                if poll_result.get("status") == "completed":
+                    video_url = poll_result.get("video_url", "")
+                    asset_id = uuid.uuid4().hex
+                    save_dir = CANVAS_ASSET_DIR / "videos"
+                    save_dir.mkdir(parents=True, exist_ok=True)
+                    save_path = save_dir / f"{asset_id}.mp4"
+                    provider.download(video_url, str(save_path))
+                    relative = save_path.relative_to(OUTPUT_DIR.resolve())
+                    local_url = "/output/" + "/".join(relative.parts)
+                    _wf_register_asset(run_doc, step_id, asset_id, "video", "generated_video",
+                                       "自由生成视频", local_url,
+                                       provenance_key=f"free_gen:{asset_id}")
+                    return {"status": "completed", "result": _wf_asset_ref(asset_id, "video", "自由生成视频", local_url), "error": None}
+                elif poll_result.get("status") == "failed":
+                    return {"status": "failed", "result": None, "error": poll_result.get("error", "生成失败")}
+            return {"status": "failed", "result": None, "error": "轮询超时"}
+        except Exception as e:
+            return {"status": "failed", "result": None, "error": f"生成异常：{e}"}
 
     # 5. editing_workbench: 建立剪辑工作台数据
     if node_type == "editing_workbench":
@@ -5142,6 +5205,7 @@ async def submit_workflow_input(
     file: UploadFile = File(default=None),
     step_id: str = Form(default=""),
     asset_id: str = Form(default=""),
+    text: str = Form(default=""),
 ):
     """提交输入素材：上传文件或选择已有 asset。owner_id 由服务端填写。"""
     try:
@@ -5203,8 +5267,12 @@ async def submit_workflow_input(
                 input_entry["asset_id"] = asset_id
                 input_entry["url"] = found.get("url", "")
                 input_entry["filename"] = found.get("name", "")
+            elif text:
+                input_entry["kind"] = "text"
+                input_entry["text"] = text
+                input_entry["filename"] = ""
             else:
-                return {"status": "error", "message": "需要上传文件或选择已有素材"}
+                return {"status": "error", "message": "需要上传文件、输入提示词或选择已有素材"}
             doc.setdefault("inputs", []).append(input_entry)
             doc["updated_at"] = int(time.time())
             _save_workflow_run(run_id, doc)
