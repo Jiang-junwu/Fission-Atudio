@@ -1910,7 +1910,7 @@ async function pmShowRunDetail(rid){
     if(!pmCurrentRunId||pmCurrentRunId!==rid){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; return; }
     var cur=await fetch('/api/workflows/runs/'+rid).then(r=>r.json()).catch(function(){return null;});
     if(!cur||!cur.run){ return; }
-    if(cur.run.status==='created'||cur.run.status==='completed'||cur.run.status==='failed'){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; return; }
+    if(cur.run.status==='created'||cur.run.status==='completed'||cur.run.status==='failed'){ clearInterval(pmRunPollTimer); pmRunPollTimer=null; await pmRenderRunDetail(rid); return; }
     await pmRenderRunDetail(rid,true);
   },3000);
 }
