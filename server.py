@@ -4131,6 +4131,8 @@ async def save_canvas_template(request: Request):
 @app.get("/api/canvas/templates")
 async def list_canvas_templates():
     try:
+        # v1.0.12.1: 首次访问时也确保默认模板存在（之前只在 /api/workflows 创建）
+        _ensure_default_templates()
         templates = []
         for path in CANVAS_TEMPLATE_DIR.glob("*.json"):
             try:
