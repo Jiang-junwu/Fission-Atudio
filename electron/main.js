@@ -45,7 +45,7 @@ autoUpdater.on('update-not-available', () => {
 // 旧 _logUpdate 已被 autoUpdater.logger 替代
 
 autoUpdater.on('download-progress', (progress) => {
-  _logUpdate(`download-progress: ${Math.round(progress.percent)}% | ${progress.transferred||0}/${progress.total||0} bytes | ${Math.round(progress.bytesPerSecond||0)/1024} KB/s`);
+  // 旧 _logUpdate 已被 autoUpdater.logger 替代（避免 ReferenceError: _logUpdate is not defined）
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-progress', {
       percent: Math.round(progress.percent || 0),
