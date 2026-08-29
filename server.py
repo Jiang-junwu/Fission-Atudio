@@ -1753,51 +1753,7 @@ async def apply_fission_confirmations(
         return {"status": "error", "message": str(error)}
 
 
-import hashlib as _hashlib
 import copy as _copy_mod
-
-
-def _compute_rebuild_plan_hash(plan):
-    """对规范化后的 rewritten_script + shot_plans 做稳定哈希。
-    包含所有会影响生成的可编辑字段，不包含 status/taskId/output 等运行态字段。"""
-    script = plan.get("rewritten_script") or {}
-    shots = plan.get("shot_plans") or []
-    audio_policy = plan.get("audio_policy") or {}
-    # 规范化脚本
-    script_norm = json.dumps({
-        "title": script.get("title", ""),
-        "hook": script.get("hook", ""),
-        "body": script.get("body", ""),
-        "cta": script.get("cta", ""),
-    }, ensure_ascii=False, sort_keys=True)
-    # 规范化 shot_plans：包含所有影响生成的字段
-    shots_norm = json.dumps(sorted(
-        [{"shot_id": str(sp.get("shot_id", "")),
-          "image_prompt": sp.get("image_prompt", ""),
-          "video_prompt": sp.get("video_prompt", ""),
-          "image_negative": sp.get("image_negative", ""),
-          "video_negative": sp.get("video_negative", ""),
-          "dialogue": sp.get("dialogue", ""),
-          "subtitle": sp.get("subtitle", ""),
-          "new_scene_description": sp.get("new_scene_description", ""),
-          "subject_action": sp.get("subject_action", ""),
-          "product_state": sp.get("product_state", ""),
-          "shot_size": sp.get("shot_size", ""),
-          "composition": sp.get("composition", ""),
-          "camera_movement": sp.get("camera_movement", ""),
-          "transition": sp.get("transition", ""),
-          "visual_change": sp.get("visual_change", ""),
-          "selected_product_asset_id": sp.get("selected_product_asset_id", "")}
-         for sp in shots],
-        key=lambda x: x.get("shot_id", "")
-    ), ensure_ascii=False, sort_keys=True)
-    # 音频/字幕策略
-    audio_norm = json.dumps({
-        "dubbing": audio_policy.get("dubbing", ""),
-        "subtitle": audio_policy.get("subtitle", ""),
-    }, ensure_ascii=False, sort_keys=True)
-    combined = script_norm + "|" + shots_norm + "|" + audio_norm
-    return _hashlib.sha256(combined.encode("utf-8")).hexdigest()
 
 
 def _get_confirmed_shot_plan(plan, shot_id):
@@ -1822,42 +1778,17 @@ def _get_confirmed_shot_plan(plan, shot_id):
 def _check_rebuild_confirmation(plan, shot_id=None, image_prompt_override=None,
                                 video_prompt_override=None, base_prompt_override=None,
                                 user_prompt_override=None):
-    """检查 rebuild 计划是否已确认且哈希匹配。返回 (blocked: bool, reason: str)。
+    """一键复刻确认协议已停用。
 
-    非 rebuild 计划不阻断。
-    不传 shot_id 时只做计划级确认状态+哈希校验。
-    传 shot_id 时做逐镜 effective prompt 校验：
-      - 未传 override 时使用已确认的 canonical prompt（放行）；
-      - 传了非空 override 时，只允许它与该镜头已确认的对应 canonical prompt 完全一致。
+    历史：曾要求 rebuild 计划先确认脚本/分镜再生成；当前实现已取消该协议，
+    函数签名和返回值 (blocked: bool, reason: str) 保留，仅作为端点调用兼容层：
+    - 非 rebuild 计划：不阻断。
+    - rebuild 计划：也不再阻断。
+    各参数（shot_id/各种 prompt override）当前不再被读取。
     """
     if not plan or plan.get("strategy") != "rebuild":
         return False, ""
     # 一键复刻不再需要确认脚本和分镜，直接放行
-    return False, ""
-    if shot_id is not None:
-        sp = _get_confirmed_shot_plan(plan, shot_id)
-        if sp is None:
-            return True, f"镜头{shot_id}不存在于已确认计划中"
-        canonical_ip = sp.get("image_prompt", "")
-        canonical_vp = sp.get("video_prompt", "")
-        # P0-2: rebuild anchor 禁止非空 user_prompt
-        if user_prompt_override is not None and user_prompt_override != "":
-            return True, "提示词已修改，请重新保存并确认计划"
-        # image_prompt 校验（anchor 和 execute 都需要）
-        if image_prompt_override is not None and image_prompt_override != "":
-            if image_prompt_override != canonical_ip:
-                return True, "提示词已修改，请重新保存并确认计划"
-        if base_prompt_override is not None and base_prompt_override != "":
-            if base_prompt_override != canonical_ip:
-                return True, "提示词已修改，请重新保存并确认计划"
-        # video_prompt 校验（仅 execute 需要）
-        if video_prompt_override is not None and video_prompt_override != "":
-            if video_prompt_override != canonical_vp:
-                return True, "提示词已修改，请重新保存并确认计划"
-        # 多产品图：必须有 selected_product_asset_id
-        product_imgs = plan.get("product_image_count", 0) or len(plan.get("product_image_paths") or [])
-        if product_imgs > 1 and not sp.get("selected_product_asset_id"):
-            return True, f"镜头{shot_id}未选择产品图，请先选择产品图并重新确认"
     return False, ""
 
 
@@ -3217,61 +3148,8 @@ _DEFAULT_TEMPLATES = {
 
 
 def _ensure_default_templates():
-    """启动时自动创建预设模板（如不存在）。"""
+    """启动时自动创建预设模板（如不存在）。模板数据源唯一为 _DEFAULT_TEMPLATES。"""
     CANVAS_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
-    templates = {
-        "tplrebuild001": {
-            "name": "一键复刻",
-            "description": "视频→拆解→策略(rebuild)→剪辑工作台→配音工作台，产品图可选",
-            "nodes": [
-                {"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}},
-                {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}},
-                {"type": "analyze", "x": 340, "y": 200, "data": {}},
-                {"type": "strategy", "x": 600, "y": 200, "data": {"title": "一键复刻", "strategy": "rebuild"}},
-                {"type": "editing_workbench", "x": 860, "y": 100, "data": {"title": "剪辑工作台"}},
-                {"type": "audio_workbench", "x": 860, "y": 350, "data": {"title": "配音工作台"}},
-            ],
-            "edges": [
-                {"source": 0, "sourceHandle": "video", "target": 2, "targetHandle": "video"},
-                {"source": 1, "sourceHandle": "image", "target": 3, "targetHandle": "image"},
-                {"source": 2, "sourceHandle": "storyboard", "target": 3, "targetHandle": "storyboard"},
-                {"source": 3, "sourceHandle": "plan", "target": 4, "targetHandle": "plan"},
-                {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"},
-            ],
-        },
-        "tplreplace001": {
-            "name": "分镜替换",
-            "description": "视频→产品图→拆解→策略(replace)→剪辑工作台→配音工作台",
-            "nodes": [
-                {"type": "video_source", "x": 80, "y": 100, "data": {"title": "视频素材"}},
-                {"type": "image_ref", "x": 80, "y": 380, "data": {"title": "产品图"}},
-                {"type": "analyze", "x": 340, "y": 200, "data": {}},
-                {"type": "strategy", "x": 600, "y": 200, "data": {"title": "分镜替换", "strategy": "replace"}},
-                {"type": "editing_workbench", "x": 860, "y": 100, "data": {"title": "剪辑工作台"}},
-                {"type": "audio_workbench", "x": 860, "y": 350, "data": {"title": "配音工作台"}},
-            ],
-            "edges": [
-                {"source": 0, "sourceHandle": "video", "target": 2, "targetHandle": "video"},
-                {"source": 1, "sourceHandle": "image", "target": 3, "targetHandle": "image"},
-                {"source": 2, "sourceHandle": "storyboard", "target": 3, "targetHandle": "storyboard"},
-                {"source": 3, "sourceHandle": "plan", "target": 4, "targetHandle": "plan"},
-                {"source": 4, "sourceHandle": "master", "target": 5, "targetHandle": "master"},
-            ],
-        },
-        "tplfree001": {
-            "name": "自由创作",
-            "description": "上传产品图 + 输入提示词 → PicoSpark 生成视频",
-            "nodes": [
-                {"type": "image_ref", "x": 80, "y": 100, "data": {"title": "上传产品图"}},
-                {"type": "text_input", "x": 80, "y": 350, "data": {"title": "输入提示词"}},
-                {"type": "free_generate", "x": 400, "y": 200, "data": {"title": "生成视频"}},
-            ],
-            "edges": [
-                {"source": 0, "sourceHandle": "image", "target": 2, "targetHandle": "image"},
-                {"source": 1, "sourceHandle": "text", "target": 2, "targetHandle": "text"},
-            ],
-        },
-    }
     for tid, tpl in _DEFAULT_TEMPLATES.items():
         tpath = CANVAS_TEMPLATE_DIR / f"{tid}.json"
         builtin_version = tpl.get("version", 1)

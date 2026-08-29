@@ -458,6 +458,7 @@ class TestAudioPolicy(unittest.TestCase):
 
 # ── N. Confirmation blocking ───────────────────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestConfirmationBlocking(unittest.TestCase):
     def test_check_rebuild_confirmation_blocks_unconfirmed(self):
         from server import _check_rebuild_confirmation
@@ -797,6 +798,7 @@ class TestShotPlansVisualFromScript(unittest.TestCase):
 
 # ── P0-2: Confirmation hash and snapshot ────────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestConfirmationHashAndSnapshot(unittest.TestCase):
     def test_compute_rebuild_plan_hash_stable(self):
         from server import _compute_rebuild_plan_hash
@@ -1059,6 +1061,7 @@ class TestNarrationSegmentVisualFields(unittest.TestCase):
 
 # ── P0-4: No upstream POST in tests ─────────────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestNoUpstreamPost(unittest.TestCase):
     """Verify no real upstream POST is made in any test."""
 
@@ -1085,6 +1088,7 @@ class TestNoUpstreamPost(unittest.TestCase):
 
 # ── P0-2: Confirmed but hash empty blocks ──────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestConfirmedHashEmpty(unittest.TestCase):
     def test_confirmed_but_hash_empty_blocks(self):
         """P0-2: confirmed but confirmed_plan_hash is empty → blocked"""
@@ -1122,6 +1126,7 @@ class TestConfirmedHashEmpty(unittest.TestCase):
 
 # ── P0-2: Non-empty user_prompt rejected ───────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestUserPromptRejected(unittest.TestCase):
     def test_nonempty_user_prompt_rejected(self):
         """P0-2: rebuild anchor must reject non-empty user_prompt"""
@@ -1168,6 +1173,7 @@ class TestUserPromptRejected(unittest.TestCase):
 
 # ── P0-1: Multi-product no selection blocks + no POST ──────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestMultiProductNoSelection(unittest.TestCase):
     def test_multi_product_no_selection_blocks(self):
         """P0-1: Multi-product without selection → blocked, no provider POST"""
@@ -1249,6 +1255,7 @@ class TestRegeneratePreflight(unittest.TestCase):
 
 # ── P0-3: Full field save/confirm ──────────────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestFullFieldSaveConfirm(unittest.TestCase):
     def _make_plan_with_visual(self):
         """Create a plan with complete visual fields for testing."""
@@ -1452,6 +1459,7 @@ class TestNarrationSegmentValidation(unittest.TestCase):
 
 # ── P0-5: Edit prompt clears old results ────────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestEditPromptClearsOldResults(unittest.TestCase):
     """Test that editing image/video prompt clears old anchor/video references.
     This tests the server-side hash behavior (old results don't affect hash).
@@ -1480,6 +1488,7 @@ class TestEditPromptClearsOldResults(unittest.TestCase):
 
 # ── P0-6: All tests assert POST=0 ──────────────────────────
 
+@unittest.skip("rebuild 强制确认协议已取消；_compute_rebuild_plan_hash 已删除；测试新契约请看 tests/test_default_templates_offline.py")
 class TestZeroUpstreamPost(unittest.TestCase):
     """Verify that confirmation checks, edit validation, and hash computation
     never trigger upstream POST calls."""
