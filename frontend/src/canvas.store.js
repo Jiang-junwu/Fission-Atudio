@@ -200,6 +200,30 @@ Canvas.store = (function(){
         }
         _migrated = true;
       });
+      // 3. v1.0.8 修复：为 rebuild（一键复刻）strategy 节点补 image_ref→strategy 边
+      //    旧模板 tplrebuild001 缺这条边，导致产品图传不到 strategy 节点（v1.0.8 模板已修）
+      state.nodes.forEach(function(strat){
+        if(strat.type !== "strategy") return;
+        if((strat.data && strat.data.strategy) !== "rebuild") return;
+        // 找上游 image_ref 节点（按位置：x 小于 strategy 的）
+        var _ir = state.nodes.find(function(n){
+          return n.type === "image_ref" && (n.x||0) < (strat.x||0);
+        });
+        if(!_ir) return;
+        // 是否已有 image_ref→strategy 边
+        var _hasEdge = state.edges.some(function(e){
+          return e.source === _ir.id && e.target === strat.id;
+        });
+        if(_hasEdge) return;
+        state.edges.push({
+          id: "e_rebuild_mig_" + Date.now() + "_" + Math.random().toString(36).slice(2,8),
+          source: _ir.id, sourceHandle: "image",
+          target: strat.id, targetHandle: "image",
+          kind: Canvas.EDGE_KIND ? Canvas.EDGE_KIND.DATA : "data",
+        });
+        _migrated = true;
+      });
+      if(_migrated){ state.dirty = true; state.saveStatus = "unsaved"; }
       state.selectedIds = new Set(); state.undo=[]; state.redo=[]; state.dirty=false; state.saveStatus="saved";
       try{ localStorage.setItem("cv:lastProject", state.projectId); }catch(e){}
       renderFn();

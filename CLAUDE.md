@@ -61,3 +61,21 @@ npm run publish
 ## Git
 - 私有源码仓库：`https://github.com/Jiang-junwu/Fission-Atudio-pravite-`
 - 公有更新仓库：`https://github.com/Jiang-junwu/Fission-Atudio`（只放安装包）
+
+## v1.0.7 hotfix（启动崩溃）
+**症状**：用户安装后启动报 `A JavaScript error occurred in the main process / Error: spawn python ENOENT`。
+
+**根因**：`electron/main.js` 的 Windows Python 候选列表写死了当前用户的 `C:\Users\EDY\...` 路径，其他用户机器上一个都匹配不上，最终 `spawn('python')` ENOENT；同时没有 `spawn.on('error')` 监听，错误裸露给用户。
+
+**修复**（`electron/main.js`）：
+1. 候选查找改为：
+   - `process.env.PYTHON_EXE` 环境变量
+   - `where python / python3 / py` 动态探测 PATH
+   - 探测 `ProgramFiles\Python3{10,11,12}` / `ProgramFiles(x86)\Python3{...}` / `LOCALAPPDATA\Programs\Python\Python3{...}` / `USERPROFILE\AppData\Local\Programs\Python\Python3{...}`（不依赖用户名）
+   - 打包模式回退到 `resources/fission-backend/fission-backend.exe`
+   - 打包模式且 exe 缺失 → `pythonExe='__missing_python__'` 触发弹窗
+2. `spawn` 增 `on('error')` 监听：弹中文友好对话框 + 给前端发 `backend-fatal` IPC。
+3. 新增 `_showFatalDialog(title, body)` helper（mainWindow 存在时用 `showMessageBoxSync`，否则 `showErrorBox`）。
+4. 顺带修复历史 typo：`ffprobeDir` → `ffmpegDir`（让 ffmpeg 路径注入生效，与 v1.0.7 `/api/settings` ffmpeg 检测配套）。
+
+**回归测试**：`electron/test_python_finder.js`（8 项，全过）。已知约束：该测试镜像了 `main.js` 里的查找逻辑，main.js 改动时需同步更新测试文件，或后续把逻辑抽到 `electron/python_finder.js` 单独 require。

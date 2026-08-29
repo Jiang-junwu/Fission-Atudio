@@ -324,9 +324,14 @@ def _generate_shot_prompts_with_gemini(reference_shots, product_title, product_c
         if not data:
             return {"status": "failed", "reason": f"提示词 JSON 解析失败（响应长度={len(content)}，前200字：{content[:200]}）"}
 
-        shots = data.get("shots", [])
-        if not isinstance(shots, list):
-            return {"status": "failed", "reason": "shots 必须是数组"}
+        # Prompt 让 Gemini 输出纯 JSON 数组；兼容旧版 "shots" 包裹形式
+        if isinstance(data, list):
+            shots = data
+            data = {}
+        else:
+            shots = data.get("shots", [])
+            if not isinstance(shots, list):
+                return {"status": "failed", "reason": "shots 必须是数组"}
 
         # 校验：ID 必须与参考分镜一一对应，且每镜必须是完整视频提示词。
         expected_ids = [_normalize_shot_id(s.get("shot_id", "")) for s in reference_shots]
@@ -404,18 +409,39 @@ def build_rebuild_plan(
     # 阶段 2：直接使用 AI 拆解的分镜画面描述作为每镜 video_prompt，不调 Gemini 重写
     # 拆解描述为空时回退到通用占位，避免向 PicoSpark 发送空提示词
     gemini_shots = []
-    for shot in reference_shots:
-        sid = shot.get("shot_id", "")
-        visual_summary = (shot.get("visual_summary", "") or "").strip()
-        gemini_shots.append({
-            "shot_id": sid,
-            "video_prompt": visual_summary or "产品展示镜头",
-            "new_scene_description": visual_summary,
-            "subject_action": "",
-            "product_state": "",
-            "visual_change": "",
-        })
     rewritten_script = {}
+    gemini_warnings = []
+
+    has_product_input = bool(product_image_paths) or bool((product_title or "").strip())
+    if has_product_input:
+        gemini_result = _generate_shot_prompts_with_gemini(
+            reference_shots=reference_shots,
+            product_title=product_title,
+            product_copy=product_copy,
+            visual_brief=visual_brief,
+            product_image_paths=product_image_paths,
+        )
+        if isinstance(gemini_result, dict) and gemini_result.get("status") == "failed":
+            gemini_warnings.append(
+                f"Gemini 提示词生成失败（{gemini_result.get('reason', '未知错误')}），"
+                f"已回退为直接使用拆解画面描述"
+            )
+        elif isinstance(gemini_result, dict) and "shots" in gemini_result:
+            gemini_shots = gemini_result.get("shots", [])
+            rewritten_script = gemini_result.get("script", {})
+
+    if not gemini_shots:
+        for shot in reference_shots:
+            sid = shot.get("shot_id", "")
+            visual_summary = (shot.get("visual_summary", "") or "").strip()
+            gemini_shots.append({
+                "shot_id": sid,
+                "video_prompt": visual_summary or "产品展示镜头",
+                "new_scene_description": visual_summary,
+                "subject_action": "",
+                "product_state": "",
+                "visual_change": "",
+            })
 
     # 阶段 3：组装计划分镜。此阶段不生成图片或单镜视频。
     gemini_map = {}
@@ -538,7 +564,7 @@ def build_rebuild_plan(
         "product_image_count": len(product_image_paths),
         "product_context": product_title,
         "options": options or {},
-        "warnings": [],
+        "warnings": list(gemini_warnings),
         "execution_estimate": {
             "generated_clips": len(timeline),
             "remixed_clips": 0,

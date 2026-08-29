@@ -7,6 +7,7 @@ const { autoUpdater } = require('electron-updater');
 
 let mainWindow = null;
 let backendProcess = null;
+let backendLaunchError = null;  // spawn 失败时使用的预缓存错误消息
 const BACKEND_PORT = 5500;
 const BACKEND_HOST = '127.0.0.1';
 
@@ -172,6 +173,27 @@ function getDataDir() {
   return path.join(app.getPath('userData'), 'data');
 }
 
+// 启动失败时弹错误对话框（mainWindow 已创建时用 showMessageBoxSync，否则 showErrorBox）
+function _showFatalDialog(title, body) {
+  try {
+    const { dialog } = require('electron');
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBoxSync(mainWindow, {
+        type: 'error',
+        title: title,
+        message: body,
+        buttons: ['确定'],
+        defaultId: 0,
+        noLink: true,
+      });
+    } else {
+      dialog.showErrorBox(title, body);
+    }
+  } catch (e) {
+    console.error('[fatal-dialog] 显示失败:', e);
+  }
+}
+
 // 等待后端就绪
 function waitForBackend(maxRetries = 30) {
   return new Promise((resolve, reject) => {
@@ -265,17 +287,57 @@ function startBackend() {
       console.log('[backend] macOS 开发模式：使用系统 python3');
     }
   } else {
-    // Windows 逻辑（保持原样）
-    const pythonCandidates = [
-      process.env.PYTHON_EXE,
-      'C:\\Users\\EDY\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe',
-      'C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\python3.12.exe',
-      'python',
-      'python3',
+    // Windows 逻辑（v1.0.7 hotfix：消除写死的用户路径，覆盖任意 Windows 用户）：
+    //   1) 环境变量 PYTHON_EXE（用户/安装包可指定）
+    //   2) 探测 PATH 中的 python / python3 / py（用 where 命令）
+    //   3) 探测常见安装路径（ProgramFiles / LocalAppData\Programs\Python，不依赖特定用户名）
+    //   4) 打包模式且以上都失败 → 回退 PyInstaller 产物 fission-backend.exe
+    //   5) 打包模式且 exe 也不存在 → spawn 必失败，由 on('error') 弹中文对话框
+    const pathProbe = [];
+    if (process.env.PYTHON_EXE) pathProbe.push(process.env.PYTHON_EXE);
+    for (const name of ['python', 'python3', 'py']) {
+      try {
+        const out = execSync(`where ${name}`, { stdio: 'pipe', timeout: 5000 }).toString();
+        const first = out.split(/\r?\n/).map(s => s.trim()).filter(Boolean)[0];
+        if (first) pathProbe.push(first);
+      } catch (e) { /* where 未找到时 exit code 非 0，正常 */ }
+    }
+    // 常见安装根目录（不依赖特定用户名）
+    const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+    const programFiles86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const localAppData = process.env.LOCALAPPDATA || '';
+    const userProfile = process.env.USERPROFILE || '';
+    const installDirs = [
+      path.join(programFiles, 'Python312'),
+      path.join(programFiles, 'Python311'),
+      path.join(programFiles, 'Python310'),
+      path.join(programFiles86, 'Python312'),
+      path.join(programFiles86, 'Python311'),
+      path.join(programFiles86, 'Python310'),
+      localAppData ? path.join(localAppData, 'Programs', 'Python', 'Python312') : null,
+      localAppData ? path.join(localAppData, 'Programs', 'Python', 'Python311') : null,
+      localAppData ? path.join(localAppData, 'Programs', 'Python', 'Python310') : null,
+      userProfile ? path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python312') : null,
+      userProfile ? path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python311') : null,
+      userProfile ? path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python310') : null,
     ].filter(Boolean);
+    for (const dir of installDirs) {
+      for (const name of ['python.exe', 'python3.exe']) {
+        const p = path.join(dir, name);
+        if (fs.existsSync(p)) pathProbe.push(p);
+      }
+    }
+    // 去重 + 保留顺序
+    const seen = new Set();
+    const candidates = pathProbe.filter((p) => {
+      const k = p.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
 
     let foundSystemPython = null;
-    for (const candidate of pythonCandidates) {
+    for (const candidate of candidates) {
       try {
         execSync(`"${candidate}" --version`, { stdio: 'pipe', timeout: 5000 });
         foundSystemPython = candidate;
@@ -290,9 +352,21 @@ function startBackend() {
       pythonArgs = ['server.py'];
       console.log('[backend] Windows 使用系统 Python:', pythonExe);
     } else if (app.isPackaged) {
-      pythonExe = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
-      pythonArgs = [];
-      console.log('[backend] Windows 使用 PyInstaller exe');
+      const bundled = path.join(process.resourcesPath, 'fission-backend', 'fission-backend.exe');
+      if (fs.existsSync(bundled)) {
+        pythonExe = bundled;
+        pythonArgs = [];
+        console.log('[backend] Windows 使用 PyInstaller exe:', bundled);
+      } else {
+        // 既无系统 Python，也无打包 exe：spawn 必失败，预先缓存错误消息
+        backendLaunchError = '未检测到 Python 3.10+，且安装包内置 Python 运行时（fission-backend.exe）缺失。\n\n'
+          + '请按以下任一方式处理：\n'
+          + '1. 安装 Python 3.10/3.11/3.12（https://www.python.org/downloads/），安装时勾选 "Add Python to PATH"\n'
+          + '2. 重新下载完整安装包（v1.0.7 已内置 Python 运行时，可能被杀毒软件误删或下载不完整）';
+        pythonExe = '__missing_python__';
+        pythonArgs = [];
+        console.error('[backend] ' + backendLaunchError);
+      }
     } else {
       pythonExe = 'python';
       pythonArgs = ['server.py'];
@@ -303,6 +377,19 @@ function startBackend() {
     cwd: projectDir,
     env: env,
     stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  // spawn 失败（如 ENOENT）→ 弹中文友好提示
+  backendProcess.on('error', (err) => {
+    console.error('[backend] spawn 失败:', err);
+    const body = backendLaunchError
+      || `无法启动 Python 后端：${err.message}\n\n`
+        + '请确认系统已安装 Python 3.10+ 且加入 PATH，或重新下载完整安装包。';
+    _showFatalDialog('Fission Studio 启动失败', body);
+    backendLaunchError = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('backend-fatal', { message: err.message });
+    }
   });
 
   backendProcess.stdout.on('data', (data) => {
