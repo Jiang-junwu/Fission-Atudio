@@ -6089,14 +6089,33 @@ Canvas.panel = (function(){
     const redoBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{Canvas.store.redo();Canvas.view.render();},title:"重做 Ctrl+Y"},"↷ 重做");
     toolbar.appendChild(undoBtn); toolbar.appendChild(redoBtn);
     const sp=Canvas.h("div",{class:"cv-tb-spacer"}); toolbar.appendChild(sp);
-    // 自动化流程按钮
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn auto",onclick:()=>runAutomationDialog(),title:"运行橙色自动化流程"},"▶ 运行自动流程"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>saveToProjectManagementDialog(),title:"发布当前画布为团队工作流"},"📤 发布团队工作流"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>openProjectManagement(),title:"团队工作流与运行记录"},"📋 项目管理"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>openLibraryDialog(),title:"项目视频库"},"🎞 视频库"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>Canvas.store.autoLayout()},"⊾ 自动布局"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>Canvas.store.fitView()},"⊙ 适配视图"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:toggleFullscreen,title:"全屏"},"⛶ 全屏"));
+    // v1.0.11.1: 收折 7 个次要按钮到 "⋮ 更多" 下拉菜单
+    var _moreWrap = Canvas.h("div", {class:"cv-tb-more-wrap", style:"position:relative;flex-shrink:0"});
+    var _moreMenu = Canvas.h("div", {class:"cv-tb-more-menu", style:"display:none;position:absolute;top:calc(100% + 6px);right:0;background:#1a1d2e;border:1px solid #2f3158;border-radius:8px;padding:4px;min-width:180px;box-shadow:0 8px 24px rgba(0,0,0,0.4);z-index:100"});
+    function _moreItem(label, handler){
+      var it = Canvas.h("button", {class:"cv-tb-more-item", style:"display:block;width:100%;text-align:left;background:transparent;border:0;color:#cfd2ee;padding:8px 12px;border-radius:6px;font-size:12px;cursor:pointer", onmouseover:function(){this.style.background="#2a2c4a"}, onmouseout:function(){this.style.background="transparent"}, onclick:function(ev){
+        ev.stopPropagation();
+        _moreMenu.style.display = "none";
+        handler();
+      }}, label);
+      _moreMenu.appendChild(it);
+    }
+    _moreItem("▶ 运行自动流程", runAutomationDialog);
+    _moreItem("📤 发布团队工作流", saveToProjectManagementDialog);
+    _moreItem("📋 项目管理", openProjectManagement);
+    _moreItem("🎞 视频库", openLibraryDialog);
+    _moreItem("⊾ 自动布局", function(){ Canvas.store.autoLayout(); });
+    _moreItem("⊙ 适配视图", function(){ Canvas.store.fitView(); });
+    _moreItem("⛶ 全屏", toggleFullscreen);
+    _moreWrap.appendChild(Canvas.h("button", {class:"cv-tb-btn", onclick:function(ev){
+      ev.stopPropagation();
+      _moreMenu.style.display = _moreMenu.style.display === "none" ? "block" : "none";
+    }, title:"更多操作"}, "⋮ 更多"));
+    _moreWrap.appendChild(_moreMenu);
+    toolbar.appendChild(_moreWrap);
+    document.addEventListener("click", function(){
+      _moreMenu.style.display = "none";
+    });
   }
 
   // 运行自动流程
