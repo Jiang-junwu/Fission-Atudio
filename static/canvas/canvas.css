@@ -1,4 +1,7 @@
-/* fission studio 无限画布样式 — 自动构建产物 */
+/* ============================================================ */
+/* 自动生成文件，请勿直接修改；源文件位于 frontend/src/canvas.css
+/* 重新生成：cd frontend && npm run build */
+/* ============================================================ */
 /* fission studio 无限画布 — 原生 JS 画布岛样式（cv- 前缀，避免与主站样式冲突） */
 .cv-root{position:relative;width:100%;height:calc(100vh - 96px);min-height:560px;background:#0f1120;color:#e7e9f5;overflow:hidden;font-family:Inter,ui-sans-serif,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;border-radius:16px;border:1px solid #20223a;box-shadow:0 18px 42px rgba(10,12,30,.28)}
 .cv-root *,.cv-root *::before,.cv-root *::after{box-sizing:border-box}

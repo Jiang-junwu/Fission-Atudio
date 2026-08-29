@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "check": "node build.mjs"
+    "check": "node build.mjs --check",
+    "watch": "node watch.mjs"
   },
   "dependencies": {},
   "devDependencies": {}

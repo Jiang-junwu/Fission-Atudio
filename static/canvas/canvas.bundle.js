@@ -1,7 +1,8 @@
-/* fission studio 无限画布 — 自动构建产物（零运行时依赖，无外部 CDN）。
- * 由 frontend/build.mjs 拼接 frontend/src 生成，请勿手动编辑。
- * 重新构建：cd frontend && node build.mjs （或 npm run build）
- */
+/* ============================================================
+ * 自动生成文件，请勿直接修改；源文件位于 frontend/src
+ * 重新生成：cd frontend && npm run build （或 npm run check 验证一致性）
+ * fission studio 无限画布 — 零运行时依赖，无外部 CDN。
+ * ============================================================ */
 (function(){
 
 /* ====== canvas.const.js ====== */
