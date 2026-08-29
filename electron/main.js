@@ -409,10 +409,10 @@ function startBackend() {
 // 创建窗口
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 700,
+    width: 1600,        // v1.0.11 适配 1080p 屏幕（1920x1080 减去任务栏 ~80px 剩 ~1820，去掉 sidebar 242 剩 ~1580）
+    height: 1000,       // 同上
+    minWidth: 1280,     // v1.0.11 提高最小宽度：低于 1280 体验差（topbar 按钮挤压），直接禁用
+    minHeight: 720,
     title: 'Fission Studio',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

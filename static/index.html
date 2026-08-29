@@ -359,6 +359,59 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 .wf-skeleton .wf-body div{background:#f0f0f4;border-radius:4px;margin-bottom:8px}
 
 @media(max-width:820px){.sidebar{width:68px;padding-left:8px;padding-right:8px}.brand>div,.label,.nav button span:not(.nav-icon),.usage,.profile div{display:none}.nav button{justify-content:center}.main{margin-left:68px}.grid-2,.grid-3{grid-template-columns:1fr}}
+
+/* ====== v1.0.11 响应式适配：解决 1024~1600 宽度窗口元素溢出/挤压 ====== */
+@media (max-width:1600px){
+  .topbar{gap:10px}
+  .top-actions{gap:8px;flex-wrap:wrap}
+  .primary,.secondary{padding:10px 13px;font-size:11px}
+  .icon-btn{width:34px;height:34px}
+  .main{padding:22px 24px 30px}
+  .hero{padding:24px 26px;min-height:110px}
+}
+@media (max-width:1400px){
+  .topbar{flex-wrap:wrap;row-gap:10px}
+  .eyebrow{font-size:10px}
+  h1{font-size:24px}
+  .top-actions .topbar-text-long{display:none}
+  .grid-2{grid-template-columns:1fr}
+  .grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .main{padding:20px 18px 26px}
+  .sidebar{width:220px}
+  .main.collapsed-sidebar{margin-left:0}
+}
+@media (max-width:1200px){
+  .sidebar{width:60px;padding:18px 6px}
+  .sidebar .brand strong,.sidebar .brand small,.sidebar .label,.sidebar .nav button span:not(.nav-icon),.sidebar .usage,.sidebar .profile strong,.sidebar .profile small{display:none}
+  .sidebar .brand{padding:0 0 24px;justify-content:center}
+  .sidebar .nav button{justify-content:center;padding:12px 6px}
+  .sidebar .profile{justify-content:center;padding:12px 0 0}
+  .main{margin-left:60px}
+  .grid-3,.grid-4{grid-template-columns:1fr}
+  .top-actions .topbar-text-medium{display:none}
+  h1{font-size:22px}
+  .topbar{margin-bottom:18px}
+  .hero{padding:20px;min-height:auto}
+  .hero h2{font-size:20px}
+}
+@media (max-width:1024px){
+  .top-actions .topbar-text-short{display:none}
+  .top-actions .icon-btn{width:32px;height:32px}
+  .top-actions .primary,.top-actions .secondary{padding:9px 10px;font-size:11px}
+  h1{font-size:20px}
+  .main{padding:14px 12px 20px}
+  .hero{padding:16px;min-height:auto}
+  .hero h2{font-size:18px}
+  .hero p{font-size:12px}
+  .fission-plan-grid,.fission-video-grid,.ws-qc-grid{grid-template-columns:1fr}
+}
+/* 防止长文本溢出：侧边栏导航和顶栏按钮的次要文字可截断 */
+.nav button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-actions button,.top-actions select{white-space:nowrap;flex-shrink:0}
+/* topbar 整体允许换行，避免按钮溢出 */
+.topbar{flex-wrap:wrap}
+
 </style>
 <link rel="stylesheet" href="/static/canvas/canvas.css?v=17"/>
 <style>
