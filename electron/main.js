@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execSync } = require('child_process');
@@ -15,6 +15,11 @@ const BACKEND_HOST = '127.0.0.1';
 // 更新源地址由后端 /api/update/check 返回，Electron 本身不持有任何仓库凭证。
 // 后端鉴权后才下发短时下载地址；Electron 仅负责下载和安装。
 
+// v1.0.14.4: 开发模式额外禁用自动下载/安装
+if (!app.isPackaged) {
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+}
 autoUpdater.autoDownload = false;   // 不自动下载，由前端控制
 autoUpdater.autoInstallOnAppQuit = true;
 
@@ -56,6 +61,8 @@ autoUpdater.on('download-progress', (progress) => {
   }
 });
 autoUpdater.on('update-downloaded', () => {
+  // v1.0.14.3: 下载完成时清掉 pending/ 临时解压（installer.exe 在 install 时清）
+  _cleanupUpdaterCache();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-downloaded');
   }
@@ -70,6 +77,10 @@ autoUpdater.on('error', (err) => {
 
 // IPC：前端请求检查更新
 ipcMain.handle('check-for-updates', async () => {
+  // v1.0.14.4: 开发模式不检查更新
+  if (!app.isPackaged) {
+    return { hasUpdate: false, dev: true };
+  }
   try {
     // 从后端获取更新信息（后端鉴权后返回）
     const info = await _fetchUpdateInfo();
@@ -102,8 +113,50 @@ ipcMain.handle('download-update', async () => {
   }
 });
 
+// v1.0.14.3: 清理 electron-updater 缓存 (pending/ + installer.exe)
+// 否则每天更新会累加 ~960 MB 旧安装包
+function _cleanupUpdaterCache() {
+  try {
+    const candidates = [
+      // win32 默认 cache 目录（基于 app name）
+      path.join(app.getPath('temp'), 'fission-studio-updater'),
+      path.join(app.getPath('temp'), 'fusion-studio-updater'),
+      // 兜底: 老 NSIS 残留
+      path.join(app.getPath('temp'), 'FissionStudio-Setup-*.exe'),
+    ];
+    for (const target of candidates) {
+      try {
+        if (target.includes('*')) {
+          // glob via shell
+          continue;
+        }
+        if (!fs.existsSync(target)) continue;
+        // 只删 pending/ 和 installer.exe，保留 current.blockmap 元数据
+        const pending = path.join(target, 'pending');
+        if (fs.existsSync(pending)) {
+          fs.rmSync(pending, { recursive: true, force: true });
+          console.log('[updater] cleaned pending cache:', pending);
+        }
+        const installer = path.join(target, 'installer.exe');
+        if (fs.existsSync(installer)) {
+          fs.rmSync(installer, { force: true });
+          console.log('[updater] cleaned installer cache:', installer);
+        }
+      } catch (e) {
+        console.warn('[updater] cache cleanup warn:', e.message);
+      }
+    }
+  } catch (e) {
+    console.error('[updater] cache cleanup failed:', e);
+  }
+}
+
 // IPC：前端请求安装更新（会退出应用）
 ipcMain.handle('install-update', async () => {
+  // v1.0.14.4: 开发模式拒绝安装
+  if (!app.isPackaged) {
+    return { ok: false, error: '开发模式不支持自动更新' };
+  }
   // 通知前端：正在准备安装
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update-progress', { percent: 100, stage: 'preparing' });
@@ -116,12 +169,19 @@ ipcMain.handle('install-update', async () => {
   }
   // 等待短暂时间让后端完成持久化
   await new Promise(r => setTimeout(r, 2000));
+  // v1.0.14.3: quitAndInstall 之前清理 updater 缓存（pending/ + installer.exe）
+  // NSIS 装完会自删 installer，但 v1.0.10 之前有 bug 不删
+  _cleanupUpdaterCache();
   autoUpdater.quitAndInstall();
   return { ok: true };
 });
 
 // 从后端 /api/update/check 获取更新信息
 function _fetchUpdateInfo() {
+  // v1.0.14.4: 开发模式禁用 autoUpdater
+  if (!app.isPackaged) {
+    return Promise.resolve(null);
+  }
   return new Promise((resolve, reject) => {
     const appVersion = app.getVersion();
     const req = http.get({
@@ -408,18 +468,50 @@ function startBackend() {
 
 // 创建窗口
 function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1600,        // v1.0.11 适配 1080p 屏幕（1920x1080 减去任务栏 ~80px 剩 ~1820，去掉 sidebar 242 剩 ~1580）
-    height: 1000,       // 同上
-    minWidth: 1280,     // v1.0.11 提高最小宽度：低于 1280 体验差（topbar 按钮挤压），直接禁用
-    minHeight: 720,
-    title: 'Fission Studio',
+  // v1.0.14.2: 用 Electron screen.getPrimaryDisplay().workArea 动态算窗口尺寸
+  // 不写死 minWidth/minHeight，确保高 DPI 缩放下窗口不超出工作区
+  const wa = screen.getPrimaryDisplay().workArea;
+  const minWidth = Math.min(960, wa.width);
+  const minHeight = Math.min(600, wa.height);
+  const width = Math.max(
+    minWidth,
+    Math.min(1600, Math.floor(wa.width * 0.96))
+  );
+  const height = Math.max(
+    minHeight,
+    Math.min(1000, Math.floor(wa.height * 0.94))
+  );
+  const x = wa.x + Math.max(0, Math.floor((wa.width - width) / 2));
+  const y = wa.y + Math.max(0, Math.floor((wa.height - height) / 2));
+
+  // v1.0.14: 用 titleBarOverlay 隐藏菜单栏 + 标题栏文字，保留 Windows 原生 caption 按钮
+  // （最小化 / 最大化 / 关闭）。非 Windows 平台不做特殊处理。
+  // v1.0.14.4: 开发版窗口标题加 [DEV] 标识，避免与正式版混淆
+  // dev 模式检测：env FISSION_DEV=1（dev.ps1 注入）或 --dev 在 argv
+  const _isDevTitle = process.env.FISSION_DEV === '1' || process.argv.includes('--dev');
+  const windowOptions = {
+    x, y, width, height,
+    minWidth, minHeight,
+    title: _isDevTitle ? 'Fission Studio [DEV]' : 'Fission Studio',
+    backgroundColor: '#0f1120',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // v1.0.14.4: 向 renderer 传 dev mode flag（preload 用 process.argv.includes 判断）
+      additionalArguments: ['--fission-dev=' + (_isDevTitle ? '1' : '0')],
     },
-  });
+  };
+  if (process.platform === 'win32') {
+    // 隐藏 Windows 原生菜单栏 + 标题栏文字，保留右上角三个原生按钮
+    windowOptions.titleBarStyle = 'hidden';
+    windowOptions.titleBarOverlay = {
+      color: '#0f1120',
+      symbolColor: '#e7e9f5',
+      height: 32,
+    };
+  }
+  mainWindow = new BrowserWindow(windowOptions);
 
   // 加载后端页面
   mainWindow.loadURL(`http://${BACKEND_HOST}:${BACKEND_PORT}/`);
@@ -432,6 +524,11 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+
+  // v1.0.14: 隐藏 Electron 默认应用菜单（File/Edit/View/Window/Help），
+  // 避免 macOS 等平台的默认菜单栏占位。画布顶部深色标题栏层由前端 .electron-canvas-titlebar 实现。
+  const { Menu } = require('electron');
+  Menu.setApplicationMenu(null);
 }
 
 // 应用就绪

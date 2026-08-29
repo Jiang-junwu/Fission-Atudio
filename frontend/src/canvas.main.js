@@ -6,6 +6,23 @@ Canvas.main = {
   async mount(rootEl){
     Canvas.dom.root = rootEl;
     Canvas.store.setRender(()=>Canvas.view.render());
+    // v1.0.14: 在 body 第一个位置注入 Electron 标题栏覆盖层 (Windows titleBarOverlay 32px)
+    // 仅画布页激活时通过 body:has(.page.active[data-page="overview"]) 选择器显示
+    if(!document.getElementById("electronCanvasTitlebar")){
+      const bar=document.createElement("div");
+      bar.id="electronCanvasTitlebar";
+      bar.className="electron-canvas-titlebar";
+      bar.setAttribute("aria-hidden","true");
+      document.body.insertBefore(bar, document.body.firstChild);
+      // v1.0.14.4: 仅 dev 模式显示 DEV 徽标（正式版不渲染）
+      if(window.electronAPI && window.electronAPI.isDev){
+        const devBadge=document.createElement("span");
+        devBadge.className="electron-canvas-titlebar__dev";
+        devBadge.textContent="Fission Studio · DEV";
+        devBadge.setAttribute("aria-hidden","true");
+        bar.appendChild(devBadge);
+      }
+    }
     Canvas.view.build();
     Canvas.panel.build();
     await Canvas.store.init();

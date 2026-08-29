@@ -17,10 +17,7 @@
 .nav button:hover{color:#fff;background:rgba(255,255,255,.06)}
 .nav button.active{background:#302b62;color:#fff;box-shadow:inset 3px 0 #8b7cff}
 .nav-icon{width:20px;text-align:center;font-size:15px}
-.side-bottom{margin-top:auto}.usage{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px;margin:10px 7px 15px}
-.usage-row{display:flex;justify-content:space-between;color:#b9bbce;font-size:11px}.usage-row strong{color:#fff;font-size:12px}
-.usage-bar{height:5px;border-radius:10px;background:#35364a;margin-top:11px;overflow:hidden}.usage-bar i{display:block;height:100%;width:42%;background:linear-gradient(90deg,#7764ff,#fa8b61);border-radius:inherit}
-.profile{border-top:1px solid rgba(255,255,255,.08);padding:15px 8px 0;display:flex;align-items:center;gap:9px}
+.side-bottom{margin-top:auto}.profile{border-top:1px solid rgba(255,255,255,.08);padding:15px 8px 0;display:flex;align-items:center;gap:9px}
 .avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#ffd8cb;color:#6c3527;font-size:12px;font-weight:700}
 .profile strong{display:block;font-size:12px}.profile small{display:block;color:#888ca5;font-size:10px}
 .main{flex:1;min-width:0;margin-left:242px;padding:27px 34px 38px}
@@ -358,7 +355,7 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 .wf-skeleton .wf-preview{background:#f0f0f4}
 .wf-skeleton .wf-body div{background:#f0f0f4;border-radius:4px;margin-bottom:8px}
 
-@media(max-width:820px){.sidebar{width:68px;padding-left:8px;padding-right:8px}.brand>div,.label,.nav button span:not(.nav-icon),.usage,.profile div{display:none}.nav button{justify-content:center}.main{margin-left:68px}.grid-2,.grid-3{grid-template-columns:1fr}}
+@media(max-width:820px){.sidebar{width:68px;padding-left:8px;padding-right:8px}.brand>div,.label,.nav button span:not(.nav-icon),.profile div{display:none}.nav button{justify-content:center}.main{margin-left:68px}.grid-2,.grid-3{grid-template-columns:1fr}}
 
 /* ====== v1.0.11 响应式适配：解决 1024~1600 宽度窗口元素溢出/挤压 ====== */
 @media (max-width:1600px){
@@ -383,7 +380,7 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
 }
 @media (max-width:1200px){
   .sidebar{width:60px;padding:18px 6px}
-  .sidebar .brand strong,.sidebar .brand small,.sidebar .label,.sidebar .nav button span:not(.nav-icon),.sidebar .usage,.sidebar .profile strong,.sidebar .profile small{display:none}
+  .sidebar .brand strong,.sidebar .brand small,.sidebar .label,.sidebar .nav button span:not(.nav-icon),.sidebar .profile strong,.sidebar .profile small{display:none}
   .sidebar .brand{padding:0 0 24px;justify-content:center}
   .sidebar .nav button{justify-content:center;padding:12px 6px}
   .sidebar .profile{justify-content:center;padding:12px 0 0}
@@ -437,7 +434,6 @@ h1{margin:6px 0 0;font-size:27px;letter-spacing:-.045em}
       <button data-page="settings"><span class="nav-icon">🔑</span><span>设置</span></button>
     </nav>
     <div class="side-bottom">
-      <div class="usage"><div class="usage-row"><span>本地运行模式</span><strong>开发环境</strong></div><div class="usage-bar"><i style="width:100%"></i></div><div class="usage-row" style="margin-top:8px"><span>裂变引擎</span><span>接口已连接</span></div></div>
       <div class="profile" id="authProfile">
         <div class="avatar" id="authAvatar">未登录</div>
         <div><strong id="authName">未登录</strong><small id="authCredits">点击登录 PicoSpark</small></div>
@@ -2783,6 +2779,27 @@ document.getElementById('libGenerateBtn').onclick=async()=>{
   }
   btn.disabled=false;btn.textContent='🧩 生成裂变计划';
 };
+</script>
+
+<script>
+// v1.0.13 开发期热刷新：每 3 秒轮询 /api/dev/ping，文件变化时 location.reload()
+(function(){
+  if (window.__DEV_HOT_RELOAD_INSTALLED__) return;
+  window.__DEV_HOT_RELOAD_INSTALLED__ = true;
+  var lastFp = null;
+  setInterval(function(){
+    fetch('/api/dev/ping').then(function(r){ return r.json(); }).then(function(d){
+      if (d && d.fp && d.fp !== lastFp){
+        if (lastFp !== null){
+          console.log('[dev-hot-reload] file changed, reloading. fp:', d.fp);
+          // 短暂延迟让用户看到 console
+          setTimeout(function(){ location.reload(); }, 100);
+        }
+        lastFp = d.fp;
+      }
+    }).catch(function(){ /* ignore */ });
+  }, 3000);
+})();
 </script>
 <script src="/static/canvas/canvas.bundle.js?v=18"></script>
 </body>
