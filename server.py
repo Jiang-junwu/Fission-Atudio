@@ -1428,28 +1428,44 @@ async def analyze_video(video_path: str = Form(default=""), file: UploadFile = F
 def _canonical_strategy_list():
     """唯一权威策略列表 helper。/api/fission/strategies 与 /api/canvas/strategies 复用。"""
     from modules.fission import STRATEGIES
-    _needs_image = {"replace": True, "material": True, "avatar": True,
-                     "hook": False, "remix": False, "expand": False, "rebuild": False}
+    # 区分两种语义：accepts_image=该策略是否允许使用产品图；requires_image=是否必须提供产品图
+    # rebuild（一键复刻）的产品图是可选的（accepts=true, requires=false）
+    _accepts_image = {"replace": True, "material": True, "avatar": True,
+                      "hook": False, "remix": False, "expand": False, "rebuild": True}
+    _requires_image = {"replace": True, "material": True, "avatar": True,
+                       "hook": False, "remix": False, "expand": False, "rebuild": False}
     # rebuild（一键复刻）排在第一位
     _order = ["rebuild", "replace", "material", "avatar", "hook", "remix", "expand"]
-    items = [
-        {"id": key, "name": STRATEGIES[key]["name"], "summary": STRATEGIES[key]["summary"],
-         "render_mode": STRATEGIES[key]["render_mode"],
-         "needs_image": _needs_image.get(key, False)}
-        for key in _order if key in STRATEGIES
-    ]
+
+    def _meta_for(key):
+        a = _accepts_image.get(key, False)
+        r = _requires_image.get(key, False)
+        # needs_image 作为兼容字段保留，等同于 requires_image
+        return a, r, r
+
+    items = []
+    for key in _order:
+        if key not in STRATEGIES:
+            continue
+        a, r, n = _meta_for(key)
+        items.append({"id": key, "name": STRATEGIES[key]["name"], "summary": STRATEGIES[key]["summary"],
+                      "render_mode": STRATEGIES[key]["render_mode"],
+                      "accepts_image": a, "requires_image": r, "needs_image": n})
     # 补充 STRATEGIES 中存在但未在 _order 中的策略（防遗漏）
     _seen = set(_order)
     for key in STRATEGIES:
         if key not in _seen:
+            a, r, n = _meta_for(key)
             items.append({"id": key, "name": STRATEGIES[key]["name"], "summary": STRATEGIES[key]["summary"],
                           "render_mode": STRATEGIES[key]["render_mode"],
-                          "needs_image": _needs_image.get(key, False)})
+                          "accepts_image": a, "requires_image": r, "needs_image": n})
     items.append({
         "id": "auto_rewrite",
         "name": "智能创意复刻",
         "summary": "根据分析结果自动选择/组合七种裂变策略，生成逐镜头替换方案",
         "render_mode": "shot_pipeline",
+        "accepts_image": True,
+        "requires_image": True,
         "needs_image": True,
     })
     return items
@@ -8310,6 +8326,48 @@ async def _run_workbench_job(job_id, project_id, workbench_id, edl):
             pass
 
 
+# ============================================================
+# 开发期辅助：自动刷新端点
+# 监视 static/ 目录 mtime，前端轮询，文件变化时触发 location.reload()
+# 生产环境不会用，但成本低（每 3 秒轮询一次 + mtime 检查）
+# ============================================================
+import hashlib
+
+_DEV_PING_DIRS = [
+    BASE_DIR / 'static' / 'index.html',
+    BASE_DIR / 'static' / 'canvas' / 'canvas.bundle.js',
+    BASE_DIR / 'static' / 'canvas' / 'canvas.css',
+    BASE_DIR / 'modules',
+    BASE_DIR / 'server.py',
+]
+
+def _dev_ping_fingerprint():
+    parts = []
+    for p in _DEV_PING_DIRS:
+        try:
+            if p.is_file():
+                stat = p.stat()
+                parts.append(f"{p.name}:{stat.st_mtime_ns}:{stat.st_size}")
+            elif p.is_dir():
+                # 取目录下所有 .py 文件的 mtime 综合
+                for f in sorted(p.rglob('*.py')):
+                    try:
+                        s = f.stat()
+                        parts.append(f"{f.relative_to(BASE_DIR)}:{s.st_mtime_ns}:{s.st_size}")
+                    except Exception:
+                        continue
+        except Exception:
+            continue
+    return hashlib.md5('\n'.join(parts).encode('utf-8')).hexdigest()[:12]
+
+@app.get("/api/dev/ping")
+async def dev_ping():
+    """开发期热刷新端点：返回 static/ + modules/ + server.py 的 mtime 指纹。
+    前端每 3 秒轮询一次，指纹变化时 location.reload()。"""
+    return {"status": "ok", "fp": _dev_ping_fingerprint(), "ts": int(time.time())}
+
+
 if __name__ == "__main__":
+
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=5500)

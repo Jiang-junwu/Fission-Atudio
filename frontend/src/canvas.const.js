@@ -119,7 +119,7 @@ Canvas.PORT_SEM = {
 };
 
 // 有效连接表：source(nodeType.sem) -> 允许的 target(nodeType.sem)
-// 特殊：image -> strategy 仅在策略 needs_image 时有效
+// 特殊：image -> strategy 仅在策略 accepts_image=true 时允许
 Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
   if(!srcNode || !tgtNode || srcNode.id === tgtNode.id){
     return {ok:false, reason:"不能连接到同一节点"};
@@ -137,7 +137,7 @@ Canvas.validConnection = function(srcNode, srcPort, tgtNode, tgtPort){
   if(srcSem==="image" && tgtSem==="image" && tgtNode.type==="strategy"){
     const stratKey = (tgtNode.data && tgtNode.data.strategy) || "replace";
     const meta = Canvas.STRATEGIES[stratKey];
-    if(!meta || !meta.needs_image) return {ok:false, reason:"该策略不使用产品图（仅分镜替换/原料替换/人物替换需要）"};
+    if(!meta || !meta.accepts_image) return {ok:false, reason:"该策略不接受产品图"};
     return {ok:true};
   }
   // 产品图 -> 确认节点状态端口（raw/powder/liquid），用户通过连线表达用途

@@ -384,16 +384,18 @@ Canvas.interact = (function(){
             });
             // 自动连接 storyboard
             Canvas.store.addEdge(src.id, "storyboard", stratNode.id, "storyboard");
-            // 需要产品图的策略：自动连接已上传的产品图节点
-            if(meta.needs_image){
+            // accepts_image：策略是否允许产品图（有则自动连接，无则不强求）
+            // requires_image：策略是否必须提供产品图（仅在缺失且 accepts=true 时警告）
+            if(meta.accepts_image){
               autoConnectProductImages(stratNode);
-              // 检查是否有已上传的产品图
               const s2=Canvas.store.state;
               const hasUploadedImages = s2.nodes.some(n=>n.type==="image_ref" && n.data && (n.data.url || n.data.assetId));
-              if(!hasUploadedImages){
+              if(!hasUploadedImages && meta.requires_image){
                 Canvas.toast("已创建策略节点，但请先上传产品图","warn",3000);
-              } else {
+              } else if(hasUploadedImages){
                 Canvas.toast("已创建"+meta.name+"策略并自动连接产品图","ok");
+              } else {
+                Canvas.toast("已创建"+meta.name+"策略节点（产品图可选）","ok");
               }
             } else {
               Canvas.toast("已创建"+meta.name+"策略节点","ok");
@@ -428,7 +430,7 @@ Canvas.interact = (function(){
             autoConnectProductImages(stratNode);
             const s2=Canvas.store.state;
             const hasUploadedImages = s2.nodes.some(n=>n.type==="image_ref" && n.data && (n.data.url || n.data.assetId));
-            if(!hasUploadedImages){
+            if(arMeta.requires_image && !hasUploadedImages){
               Canvas.toast("已创建"+arMeta.name+"策略，但请先上传产品图","warn",3000);
             } else {
               Canvas.toast("已创建"+arMeta.name+"策略并自动连接产品图","ok");

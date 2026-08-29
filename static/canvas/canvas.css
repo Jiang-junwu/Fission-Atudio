@@ -440,3 +440,40 @@ textarea.cv-wb-script-input{line-height:1.6}
 .cv-wb-conf-row{padding:6px 8px}
 .cv-wb-conf-row .cv-mini-btn{margin-top:4px;margin-right:6px}
 @keyframes cv-spin{to{transform:rotate(360deg)}}
+:root {
+    --app-sidebar-width: 242px;
+}
+.electron-canvas-titlebar {
+    display: none;
+}
+body:has(.page.active[data-page="overview"]) .electron-canvas-titlebar {
+    position: fixed;
+    top: 0;
+    left: var(--app-sidebar-width);
+    right: 0;
+    height: 32px;
+    background: #0f1120;
+    -webkit-app-region: drag;
+    user-select: none;
+    z-index: 1000;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    padding-left: 14px;
+    font-size: 12px;
+    color: #cfd2ee;
+}
+body:has(.page.active[data-page="overview"]) .electron-canvas-titlebar__dev {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ff8c65, #6955f5);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    line-height: 1;
+    user-select: none;
+    -webkit-app-region: no-drag;
+    pointer-events: none;
+}

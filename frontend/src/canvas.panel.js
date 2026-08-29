@@ -23,54 +23,146 @@ Canvas.panel = (function(){
 
   function buildToolbar(){
     toolbar.innerHTML="";
-    // 项目切换
-    const sel=Canvas.h("select",{title:"切换画布项目",onchange:e=>Canvas.store.switchProject(e.target.value)});
-    sel.id="cv-project-sel";
-    toolbar.appendChild(Canvas.h("span",{class:"cv-save-dot saved"}));
-    toolbar.appendChild(Canvas.h("span",{class:"cv-save-label"},"已保存"));
-    // 生成服务状态标签（紧凑，不撑高工具栏）
+    // 顺序：生成服务状态 / 画布选择器 / +新建 / 保存 / 撤销 / 重做 / [弹性空白] / 运行自动 / 发布团队 / 自动布局 / 全屏
+    // 1) 生成服务状态标签（紧凑，不撑高工具栏）
     var genStatus=Canvas.h("span",{class:"cv-gen-status-label available",style:"display:none",onclick:function(ev){
       ev.stopPropagation();
       if(Canvas.view&&Canvas.view.showStatusPopover){ Canvas.view.showStatusPopover(this); }
     }});
     genStatus.title="点击查看生成服务状态详情";
     toolbar.appendChild(genStatus);
-    toolbar.appendChild(sel);
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:async()=>{ const n=await Canvas.prompt("新画布项目名称","fission studio 画布"); if(n){ await Canvas.store.newProject(n); projects=await Canvas.store.refreshProjectList(); rebuildProjectSelect(); } }},"＋ 新建"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn danger",onclick:()=>openDeleteProjectDialog(),title:"删除当前画布项目"},"🗑 删除"));
-    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>Canvas.store.saveNow().then(()=>Canvas.view.render())},"保存"));
-    const undoBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{Canvas.store.undo();Canvas.view.render();},title:"撤销 Ctrl+Z"},"↶ 撤销");
-    const redoBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{Canvas.store.redo();Canvas.view.render();},title:"重做 Ctrl+Y"},"↷ 重做");
-    toolbar.appendChild(undoBtn); toolbar.appendChild(redoBtn);
-    const sp=Canvas.h("div",{class:"cv-tb-spacer"}); toolbar.appendChild(sp);
-    // v1.0.11.1: 收折 7 个次要按钮到 "⋮ 更多" 下拉菜单
-    var _moreWrap = Canvas.h("div", {class:"cv-tb-more-wrap", style:"position:relative;flex-shrink:0"});
-    var _moreMenu = Canvas.h("div", {class:"cv-tb-more-menu", style:"display:none;position:absolute;top:calc(100% + 6px);right:0;background:#1a1d2e;border:1px solid #2f3158;border-radius:8px;padding:4px;min-width:180px;box-shadow:0 8px 24px rgba(0,0,0,0.4);z-index:100"});
-    function _moreItem(label, handler){
-      var it = Canvas.h("button", {class:"cv-tb-more-item", style:"display:block;width:100%;text-align:left;background:transparent;border:0;color:#cfd2ee;padding:8px 12px;border-radius:6px;font-size:12px;cursor:pointer", onmouseover:function(){this.style.background="#2a2c4a"}, onmouseout:function(){this.style.background="transparent"}, onclick:function(ev){
-        ev.stopPropagation();
-        _moreMenu.style.display = "none";
-        handler();
-      }}, label);
-      _moreMenu.appendChild(it);
+
+    // 2) 自定义画布选择器（默认收起，点击展开；每项右侧有 × 删除按钮）
+    var projWrap=Canvas.h("div",{class:"cv-project-wrap",style:"position:relative;display:flex;align-items:center;gap:6px;min-width:0"});
+    var projBtn=Canvas.h("button",{class:"cv-project-btn",title:"切换画布项目"}, "");
+    var projBtnLabel=Canvas.h("span",{class:"cv-project-btn__label"});
+    var projBtnCount=Canvas.h("span",{class:"cv-project-btn__count"});
+    projBtn.appendChild(projBtnLabel);
+    projBtn.appendChild(projBtnCount);
+    var projList=Canvas.h("div",{class:"cv-project-list"});
+    var projBackdrop=Canvas.h("div",{class:"cv-project-backdrop"});
+    projWrap.appendChild(projBtn);
+    projWrap.appendChild(projList);
+    projWrap.appendChild(projBackdrop);
+    projList.style.display="none";
+    projBackdrop.style.display="none";
+    projBackdrop.addEventListener("click",function(){ closeProjList(); });
+    function renderProjList(){
+      projList.innerHTML="";
+      projects.forEach(function(p){
+        var item=Canvas.h("div",{class:"cv-project-list__item",role:"option",title:p.name});
+        var nameArea=Canvas.h("span",{class:"cv-project-list__name",style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer"});
+        nameArea.textContent=p.name+" · "+(p.node_count||0)+"节点";
+        nameArea.addEventListener("click",function(){
+          if(Canvas.store.getProjectId()!==p.project_id){
+            Canvas.store.switchProject(p.project_id);
+          }
+          closeProjList();
+        });
+        var removeBtn=Canvas.h("button",{class:"cv-project-list__remove",title:"删除此画布", "aria-label":"删除画布："+p.name,onclick:function(ev){
+          ev.stopPropagation();
+          confirmDeleteProject(p);
+        }});
+        removeBtn.textContent="×";
+        item.appendChild(nameArea);
+        item.appendChild(removeBtn);
+        projList.appendChild(item);
+      });
     }
-    _moreItem("▶ 运行自动流程", runAutomationDialog);
-    _moreItem("📤 发布团队工作流", saveToProjectManagementDialog);
-    _moreItem("📋 项目管理", openProjectManagement);
-    _moreItem("🎞 视频库", openLibraryDialog);
-    _moreItem("⊾ 自动布局", function(){ Canvas.store.autoLayout(); });
-    _moreItem("⊙ 适配视图", function(){ Canvas.store.fitView(); });
-    _moreItem("⛶ 全屏", toggleFullscreen);
-    _moreWrap.appendChild(Canvas.h("button", {class:"cv-tb-btn", onclick:function(ev){
+    function updateProjBtn(){
+      var cur=projects.find(function(p){ return p.project_id===Canvas.store.getProjectId(); });
+      projBtnLabel.textContent=cur?cur.name:"选择画布";
+      var cnt=cur?(cur.node_count||0):(projects[0]?(projects[0].node_count||0):0);
+      projBtnCount.textContent="· "+cnt+"节点";
+    }
+    function openProjList(){
+      if(projects.length<2){ return; }
+      renderProjList();
+      projList.style.display="block";
+      projBackdrop.style.display="block";
+    }
+    function closeProjList(){
+      projList.style.display="none";
+      projBackdrop.style.display="none";
+    }
+    projBtn.addEventListener("click",function(ev){
       ev.stopPropagation();
-      _moreMenu.style.display = _moreMenu.style.display === "none" ? "block" : "none";
-    }, title:"更多操作"}, "⋮ 更多"));
-    _moreWrap.appendChild(_moreMenu);
-    toolbar.appendChild(_moreWrap);
-    document.addEventListener("click", function(){
-      _moreMenu.style.display = "none";
+      if(projList.style.display==="none"){ openProjList(); } else { closeProjList(); }
     });
+    // 画布选择器要可在窄屏缩窄：min-width 0
+    projWrap.style.minWidth="0";
+    projBtn.style.minWidth="0";
+    toolbar.appendChild(projWrap);
+
+    // 3) + 新建
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:async()=>{ const n=await Canvas.prompt("新画布项目名称","fission studio 画幔"); if(n){ await Canvas.store.newProject(n); projects=await Canvas.store.refreshProjectList(); rebuildProjectSelect(); } }},"＋ 新建"));
+
+    // 4) 保存
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>Canvas.store.saveNow().then(()=>Canvas.view.render()),title:"保存 Ctrl+S"},"保存"));
+
+    // 5) 撤销
+    var undoBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{Canvas.store.undo();Canvas.view.render();},title:"撤销 Ctrl+Z"},"↶ 撤销");
+    // 6) 重做
+    var redoBtn=Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{Canvas.store.redo();Canvas.view.render();},title:"重做 Ctrl+Y"},"↷ 重做");
+    toolbar.appendChild(undoBtn); toolbar.appendChild(redoBtn);
+
+    // 弹性空白
+    var sp=Canvas.h("div",{class:"cv-tb-spacer"}); toolbar.appendChild(sp);
+
+    // 7) 运行自动流程
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn auto",onclick:()=>runAutomationDialog(),title:"运行橙色自动化流程"},"▶ 运行自动流程"));
+
+    // 8) 发布团队工作流
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>saveToProjectManagementDialog(),title:"发布当前画布为团队工作流"},"📤 发布团队工作流"));
+
+    // 9) 自动布局
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:function(){ Canvas.store.autoLayout(); } ,title:"自动布局"},"⌞ 自动布局"));
+
+    // 10) 全屏
+    toolbar.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:toggleFullscreen,title:"全屏"},"⛶ 全屏"));
+
+    // 同步项目选择器按钮文字
+    updateProjBtn();
   }
+
+  function rebuildProjectSelect(){
+    // v1.0.14.4: 项目选择器改用自定义 div + × 删除按钮；旧 <select> 元素若还在则移除
+    var oldSel=document.getElementById("cv-project-sel");
+    if(oldSel){ oldSel.remove(); }
+    var projBtn=document.querySelector(".cv-project-btn");
+    if(projBtn){
+      // 刷新列表
+      if(typeof renderProjList==="function"){ try{ renderProjList(); }catch(e){} }
+      // 刷新按钮文字
+      if(typeof updateProjBtn==="function"){ try{ updateProjBtn(); }catch(e){} }
+    }
+  }
+
+  function closeProjList(){
+    try{
+      var projList=document.querySelector(".cv-project-list");
+      var projBackdrop=document.querySelector(".cv-project-backdrop");
+      if(projList){ projList.style.display="none"; }
+      if(projBackdrop){ projBackdrop.style.display="none"; }
+    }catch(e){}
+  }
+
+  function confirmDeleteProject(p){
+    // 删除指定画布（可能不是当前画布）
+    var warn=Canvas.h("div",{class:"cv-hint",style:"color:#ff6b6b;font-size:11px"}, "将永久删除项目「"+(p.name||p.project_id.slice(0,8))+"」及其视频库、镜头任务、剪辑工作台，不可恢复。");
+    Canvas.modal({ title:"删除项目", body:Canvas.h("div",{},[warn]), buttons:[
+      {label:"取消",onClick:function(){}},
+      {label:"确认删除",onClick:function(){
+        Canvas.store.deleteProject(p.project_id).then(function(list){
+          // 删除项目后刷新本地 projects 列表（如果 store 已刷新则跳过）
+          if(Array.isArray(list) && list.length>0){ projects=list; }
+          else { Canvas.store.refreshProjectList().then(function(l){ projects=l||[]; }); }
+          rebuildProjectSelect();
+        });
+      }},
+    ]});
+  }
+
 
   // 运行自动流程
   async function runAutomationDialog(){
@@ -127,13 +219,6 @@ Canvas.panel = (function(){
     });
   }
 
-  // 项目管理：跳转到侧边栏项目管理页面（团队自动化工作流）
-  function openProjectManagement(){
-    const navBtn = document.querySelector('.nav button[data-page="projects"]');
-    if(navBtn){ navBtn.click(); }
-    else { Canvas.toast("项目管理页面未找到","error"); }
-  }
-
   // 删除当前画布项目
   async function openDeleteProjectDialog(){
     const pid=Canvas.store.getProjectId();
@@ -145,26 +230,6 @@ Canvas.panel = (function(){
       {label:"确认删除",onClick:()=>{ Canvas.store.deleteProject().then(list=>{ projects=list; rebuildProjectSelect(); }); }},
     ]});
   }
-  // 项目视频库
-  async function openLibraryDialog(){
-    const pid=Canvas.store.getProjectId();
-    if(!pid){ Canvas.toast("请先选择项目","warn"); return; }
-    let entries=[];
-    try{ const r=await Canvas.api.libraryList(pid); entries=(r&&r.entries)||[]; }catch(e){}
-    if(!entries.length){ Canvas.toast("该项目视频库为空（先从计划生成镜头并合成）","warn",3600); return; }
-    const list=Canvas.h("div",{class:"cv-tpl-list"});
-    entries.forEach(e=>{
-      const card=Canvas.h("div",{class:"cv-tpl-card"});
-      card.appendChild(Canvas.h("strong",{}, "v"+e.version+" · "+(e.compose_status||"")+" · "+(e.segment_count||0)+"镜头"));
-      card.appendChild(Canvas.h("div",{class:"cv-hint",style:"color:var(--muted);font-size:10px"}, "音频："+(e.audio_policy||"")+" · provider："+(e.provider_status||"")));
-      // 局部修改：选中 segments 放回画布
-      const reviseBtn=Canvas.h("button",{class:"cv-tb-btn",style:"margin-top:6px",onclick:async()=>{ await reviseFromLibrary(pid, e.entry_id); }}, "局部修改（选中镜头放回画布）");
-      card.appendChild(reviseBtn);
-      list.appendChild(card);
-    });
-    Canvas.modal({title:"项目视频库 · "+pid.slice(0,8), body:list, buttons:[{label:"关闭",onClick:()=>{}}]});
-  }
-
   async function reviseFromLibrary(pid, entryId){
     const r=await Canvas.api.libraryEntry(pid, entryId);
     if(!r||r.status!=="ok"||!r.entry){ Canvas.toast("读取视频库条目失败","error"); return; }
@@ -239,7 +304,6 @@ Canvas.panel = (function(){
     drawer.innerHTML="";
     const head=Canvas.h("div",{class:"cv-drawer-head"});
     head.appendChild(Canvas.h("strong",{},"千川数据台 · 素材抽屉"));
-    head.appendChild(Canvas.h("button",{class:"cv-tb-btn",onclick:()=>{ qcDrawerOpen=!qcDrawerOpen; drawer.classList.toggle("collapsed",!qcDrawerOpen); drawerToggle.textContent=qcDrawerOpen?"◀":"▶"; }}, qcDrawerOpen?"◀":"▶"));
     drawer.appendChild(head);
     const body=Canvas.h("div",{class:"cv-drawer-body"}); body.id="cv-drawer-body";
     drawer.appendChild(body);
@@ -383,8 +447,9 @@ Canvas.panel = (function(){
         box.appendChild(field("目标原料(必填)","targetMaterial",(d.materialProfile&&d.materialProfile.target_material)||"",v=>{ const mp=Object.assign({},d.materialProfile||{},{target_material:v,source_material:(d.materialProfile&&d.materialProfile.source_material)||""}); Canvas.store.updateNode(node.id,{materialProfile:mp}); }));
         box.appendChild(Canvas.h("div",{class:"cv-hint"},"原料策略需连接产品图（产品图→本策略 image 输入），低置信镜头将进入人工确认。"));
       } else {
-        var sMeta = Canvas.STRATEGIES[d.strategy||"replace"] || {summary:"",needs_image:false};
-        box.appendChild(Canvas.h("div",{class:"cv-hint"}, sMeta.summary + (sMeta.needs_image?"（需要产品图）":"（不需要产品图）")));
+        var sMeta = Canvas.STRATEGIES[d.strategy||"replace"] || {summary:"",accepts_image:false,requires_image:false};
+        var imgHint = sMeta.requires_image ? "（需要产品图）" : (sMeta.accepts_image ? "（产品图可选）" : "（不使用产品图）");
+        box.appendChild(Canvas.h("div",{class:"cv-hint"}, sMeta.summary + imgHint));
       }
     } else if(node.type==="confirm"){
       box.append(...confirmFields(node));
