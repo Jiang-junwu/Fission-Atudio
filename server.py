@@ -2630,31 +2630,105 @@ _remote_version_cache = {"data": None, "fetched_at": 0}
 _REMOTE_VERSION_CACHE_TTL = 300
 
 
+def _fetch_local_version():
+    """从本机打包时嵌入的 latest.yml 读取。
+
+    候选路径覆盖：
+      - PyInstaller _MEIPASS（PyInstaller 模式）
+      - project_root/electron/dist/（NSIS 构建产物）
+      - project_root/（项目根）
+      - cwd 及 cwd/electron/dist/（开发模式 cwd 可能是任何目录）
+    """
+    import os as _os
+    try:
+        candidates = []
+        meipass = getattr(_os.sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(_os.path.join(meipass, "latest.yml"))
+        # server.py 所在目录的上级作为 project_root
+        server_dir = _os.path.dirname(_os.path.abspath(__file__)) if __file__ else _os.getcwd()
+        project_root = _os.path.dirname(server_dir)
+        cwd = _os.getcwd()
+        candidates += [
+            _os.path.join(project_root, "electron", "dist", "latest.yml"),
+            _os.path.join(project_root, "latest.yml"),
+            _os.path.join(server_dir, "latest.yml"),
+            _os.path.join(cwd, "electron", "dist", "latest.yml"),
+            _os.path.join(cwd, "latest.yml"),
+        ]
+        # 去重保序
+        seen = set()
+        unique = []
+        for p in candidates:
+            if p not in seen:
+                seen.add(p)
+                unique.append(p)
+        for p in unique:
+            if _os.path.isfile(p):
+                with open(p, "r", encoding="utf-8") as f:
+                    txt = f.read()
+                version = ""
+                release_notes = ""
+                for line in txt.split("\n"):
+                    s = line.strip()
+                    if s.startswith("version:"):
+                        version = s.split(":", 1)[1].strip()
+                    elif s.startswith("releaseNotes:"):
+                        release_notes = s.split(":", 1)[1].strip()
+                if version:
+                    return {"version": version, "release_notes": release_notes}
+    except Exception:
+        pass
+    return None
+
+
 def _fetch_remote_version():
-    """从 GitHub Releases latest.yml 拉取最新版本信息。"""
+    """从 GitHub Releases latest.yml 拉取最新版本信息。
+
+    v1.0.8 改进：
+      - 远程拉取加重试（最多 3 次，间隔 1s/3s）
+      - 远程失败时回退到本机 latest.yml（PyInstaller 嵌入或开发模式项目根）
+      - 完全失败（远程+本地都没数据）时返回上一次缓存，避免空响应
+    """
     import requests as _req
     now = int(time.time())
     if _remote_version_cache["data"] and now - _remote_version_cache["fetched_at"] < _REMOTE_VERSION_CACHE_TTL:
         return _remote_version_cache["data"]
-    try:
-        resp = _req.get(GITHUB_RELEASES_LATEST_YML, timeout=10)
-        if resp.status_code != 200 or not resp.text:
-            return _remote_version_cache["data"]
-        version = ""
-        release_notes = ""
-        for line in resp.text.split("\n"):
-            line = line.strip()
-            if line.startswith("version:"):
-                version = line.split(":", 1)[1].strip()
-            elif line.startswith("releaseNotes:"):
-                release_notes = line.split(":", 1)[1].strip()
-        if version:
-            data = {"version": version, "release_notes": release_notes}
-            _remote_version_cache["data"] = data
-            _remote_version_cache["fetched_at"] = now
-            return data
-    except Exception:
-        pass
+
+    last_err = None
+    for attempt, delay in enumerate([0, 1, 3]):
+        if delay:
+            time.sleep(delay)
+        try:
+            resp = _req.get(GITHUB_RELEASES_LATEST_YML, timeout=8, allow_redirects=True)
+            if resp.status_code == 200 and resp.text:
+                version = ""
+                release_notes = ""
+                for line in resp.text.split("\n"):
+                    line = line.strip()
+                    if line.startswith("version:"):
+                        version = line.split(":", 1)[1].strip()
+                    elif line.startswith("releaseNotes:"):
+                        release_notes = line.split(":", 1)[1].strip()
+                if version:
+                    data = {"version": version, "release_notes": release_notes, "source": "remote"}
+                    _remote_version_cache["data"] = data
+                    _remote_version_cache["fetched_at"] = now
+                    return data
+        except Exception as e:
+            last_err = e
+            continue
+
+    # 远程失败：回退到本地 latest.yml（装机版总是带一份）
+    local = _fetch_local_version()
+    if local:
+        local["source"] = "local-fallback"
+        _remote_version_cache["data"] = local
+        _remote_version_cache["fetched_at"] = now
+        return local
+
+    if last_err:
+        print(f"[update-check] remote fetch failed: {last_err}; no local fallback; using cache")
     return _remote_version_cache["data"]
 
 
