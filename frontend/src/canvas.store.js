@@ -64,7 +64,7 @@ Canvas.store = (function(){
     renderFn();
   }
 
-  function ensureProject(){ return state.projectId; }
+
 
   // automation 边子集上的有向环检测（DFS + 递归栈）
   function _automationAdj(){
@@ -249,15 +249,22 @@ Canvas.store = (function(){
       else { Canvas.toast&&Canvas.toast((r&&r.message)||"打开项目失败","error"); }
     },
     async refreshProjectList(){ return (await Canvas.api.listProjects()).projects||[]; },
-    async deleteProject(){
-      const pid=state.projectId; if(!pid){ Canvas.toast&&Canvas.toast("没有可删除的项目","warn"); return []; }
+    async deleteProject(projectId){
+      // v1.0.14.4: 可选 projectId — 缺省时删当前画布
+      const pid=projectId||state.projectId;
+      if(!pid){ Canvas.toast&&Canvas.toast("没有可删除的项目","warn"); return []; }
+      const isCurrent=!projectId||projectId===state.projectId;
       const r=await Canvas.api.deleteProject(pid);
       if(r&&r.status==="ok"){ Canvas.toast&&Canvas.toast("已删除项目："+(r.name||pid.slice(0,8)),"ok"); }
       else { Canvas.toast&&Canvas.toast((r&&r.message)||"删除失败","error"); return []; }
-      try{ localStorage.removeItem("cv:lastProject"); }catch(e){}
+      // 刷新 projects 列表（不论删的是不是当前画布）
       const list=await this.refreshProjectList();
-      if(list.length){ await this.switchProject(list[0].project_id); }
-      else { await this.newProject("fission studio 画布"); }
+      // 删的是当前画布 → 切到第一个；删的是非当前画布 → 当前不变
+      if(isCurrent){
+        try{ localStorage.removeItem("cv:lastProject"); }catch(e){}
+        if(list.length){ await this.switchProject(list[0].project_id); }
+        else { await this.newProject("fission studio 画布"); }
+      }
       return list;
     },
 

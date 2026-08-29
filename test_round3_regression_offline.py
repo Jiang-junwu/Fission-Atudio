@@ -197,7 +197,6 @@ class TestFrontendSourceConsistency(unittest.TestCase):
             src = f.read()
         self.assertIn("_shotStatusLabel", src, "Shared _shotStatusLabel helper must exist")
         self.assertIn("_shotStatusValue", src, "Shared _shotStatusValue helper must exist")
-        self.assertIn("_shotConfirmHint", src, "Shared _shotConfirmHint helper must exist")
 
     def test_no_inline_status_ternary(self):
         """No inline `processing==="reuse_original"?"reuse":"pending"` patterns."""

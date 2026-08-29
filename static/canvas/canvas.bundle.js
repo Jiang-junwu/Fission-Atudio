@@ -388,7 +388,7 @@ Canvas.store = (function(){
     renderFn();
   }
 
-  function ensureProject(){ return state.projectId; }
+
 
   // automation 边子集上的有向环检测（DFS + 递归栈）
   function _automationAdj(){
@@ -1422,12 +1422,7 @@ Canvas.actions = (function(){
     if(processing==="needs_analysis"||processing==="needs_confirmation") return "blocked";
     return "pending";
   }
-  function _shotConfirmHint(shot){
-    var p = _shotProcessing(shot);
-    if(p==="needs_confirmation") return "缺少产品/状态参考图，补齐后可生成";
-    if(p==="needs_analysis") return "产品识别未知，需重新拆解/识别";
-    return "";
-  }
+
   function _fmtTime(v){ const n=Number(v||0); return (isFinite(n)?n:0).toFixed(2)+"s"; }
   function _shotTimeRange(s){
     const st = (s.start_time!=null?s.start_time:s.start);
@@ -4835,7 +4830,7 @@ Canvas.view = (function(){
     box.appendChild(util);
     return box;
   }
-  function opLabel(op){ return {keep:"保留",replace_visual:"替换视觉",replace_material:"替换原料",replace_avatar:"替换人物",replace_hook:"替换钩子",insert_preroll:"新增前贴",remix_visual:"重做混剪",generate_visual:"重新创作（一键复刻）"}[op]||op; }
+
   function pendingCount(plan){ return (plan&&plan.variants||[]).flatMap(v=>(v.timeline||[])).filter(s=>s.needs_confirmation).length; }
 
   function renderMinimap(){
@@ -4937,7 +4932,7 @@ Canvas.workbench = (function(){
   }
 
   function getEdl(){ return currentNode?(currentNode.data||{}).edl||{}:{}; }
-  function getGenShots(){ return currentNode?(currentNode.data||{}).generationShots||[]:[]; }
+
   function getCurrentNode(){ return currentNode; }
   function setCurrentNode(n){ currentNode=n; }
   function renderEditorInto(body, wbNode){ renderEditor(body, wbNode); }
@@ -6275,54 +6270,7 @@ Canvas.panel = (function(){
     });
   }
 
-  // 删除当前画布项目
-  async function openDeleteProjectDialog(){
-    const pid=Canvas.store.getProjectId();
-    if(!pid){ Canvas.toast("请先选择项目","warn"); return; }
-    const name=Canvas.store.getName();
-    const warn=Canvas.h("div",{class:"cv-hint",style:"color:#ff6b6b;font-size:11px"}, "将永久删除当前项目「"+(name||pid.slice(0,8))+"」及其视频库、镜头任务、剪辑工作台，不可恢复。");
-    Canvas.modal({ title:"删除项目", body:Canvas.h("div",{},[warn]), buttons:[
-      {label:"取消",onClick:()=>{}},
-      {label:"确认删除",onClick:()=>{ Canvas.store.deleteProject().then(list=>{ projects=list; rebuildProjectSelect(); }); }},
-    ]});
-  }
-  async function reviseFromLibrary(pid, entryId){
-    const r=await Canvas.api.libraryEntry(pid, entryId);
-    if(!r||r.status!=="ok"||!r.entry){ Canvas.toast("读取视频库条目失败","error"); return; }
-    const segs=r.entry.segments||[];
-    if(!segs.length){ Canvas.toast("该条目无镜头","warn"); return; }
-    // 把所有 segments 放回画布为 shot 节点，选中用户可重生成
-    const baseX=120, baseY=120;
-    const shotNodes=[];
-    segs.forEach((s,i)=>{
-      const shot=Canvas.store.addNode("shot", baseX, baseY+i*120, {
-        title:"镜头"+s.shot_id+" · "+(s.processing||""),
-        shotId:s.shot_id, shot_id:s.shot_id,
-        start_time:s.start_time, end_time:s.end_time, duration:s.duration,
-        timeRange:fmtTime(s.start_time)+"–"+fmtTime(s.end_time),
-        processing:s.processing, status:s.status||"pending",
-        source_ref:s.result_ref||"", result_ref:s.result_ref||"",
-        version:s.version||1, has_person:!!s.has_person,
-        audio_policy:s.audio_policy||"keep_original",
-      });
-      shotNodes.push(shot);
-    });
-    // 询问用户选中哪些镜头重生成
-    const ids=segs.map(s=>s.shot_id).join(",");
-    const inp=Canvas.h("input",{placeholder:"重生成的 shot_id（逗号分隔，如 1,3）",style:"width:100%;background:#171929;border:1px solid #2f3158;color:#e7e9f5;border-radius:7px;padding:7px 9px;font-size:12px;box-sizing:border-box"});
-    Canvas.modal({title:"局部修改：选择重生成镜头", body:Canvas.h("div",{},[Canvas.h("div",{class:"cv-hint"},"可重生成镜头（产品在场即替换，不因人脸复用）："+ids), inp]), buttons:[
-      {label:"取消",onClick:()=>{}},
-      {label:"创建新版本",onClick:async()=>{
-        const shotIds=inp.value.split(",").map(x=>parseInt(x.trim(),10)).filter(x=>!isNaN(x));
-        if(!shotIds.length){ Canvas.toast("请输入要重生成的镜头 id","warn"); return false; }
-        const rr=await Canvas.api.libraryRevise(pid, entryId, {shot_ids:shotIds});
-        if(rr&&rr.status==="ok"){ Canvas.toast("已创建新版本 v"+rr.version+"，选中镜头待重生成，其余复用","ok"); }
-        else Canvas.toast((rr&&rr.message)||"局部修改失败","error");
-      }},
-    ]});
-  }
-  function fmtTime(v){ const n=Number(v||0); return n.toFixed(2)+"s"; }
-  function rebuildProjectSelect(){
+    function rebuildProjectSelect(){
     const sel=document.getElementById("cv-project-sel"); if(!sel) return;
     sel.innerHTML="";
     projects.forEach(p=>{ const o=Canvas.h("option",{value:p.project_id}, p.name+" · "+(p.node_count||0)+"节点"); if(p.project_id===Canvas.store.getProjectId()) o.selected=true; sel.appendChild(o); });

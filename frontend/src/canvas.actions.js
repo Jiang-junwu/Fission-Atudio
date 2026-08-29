@@ -656,12 +656,7 @@ Canvas.actions = (function(){
     if(processing==="needs_analysis"||processing==="needs_confirmation") return "blocked";
     return "pending";
   }
-  function _shotConfirmHint(shot){
-    var p = _shotProcessing(shot);
-    if(p==="needs_confirmation") return "缺少产品/状态参考图，补齐后可生成";
-    if(p==="needs_analysis") return "产品识别未知，需重新拆解/识别";
-    return "";
-  }
+
   function _fmtTime(v){ const n=Number(v||0); return (isFinite(n)?n:0).toFixed(2)+"s"; }
   function _shotTimeRange(s){
     const st = (s.start_time!=null?s.start_time:s.start);

@@ -788,7 +788,7 @@ Canvas.view = (function(){
     box.appendChild(util);
     return box;
   }
-  function opLabel(op){ return {keep:"保留",replace_visual:"替换视觉",replace_material:"替换原料",replace_avatar:"替换人物",replace_hook:"替换钩子",insert_preroll:"新增前贴",remix_visual:"重做混剪",generate_visual:"重新创作（一键复刻）"}[op]||op; }
+
   function pendingCount(plan){ return (plan&&plan.variants||[]).flatMap(v=>(v.timeline||[])).filter(s=>s.needs_confirmation).length; }
 
   function renderMinimap(){
@@ -890,7 +890,7 @@ Canvas.workbench = (function(){
   }
 
   function getEdl(){ return currentNode?(currentNode.data||{}).edl||{}:{}; }
-  function getGenShots(){ return currentNode?(currentNode.data||{}).generationShots||[]:[]; }
+
   function getCurrentNode(){ return currentNode; }
   function setCurrentNode(n){ currentNode=n; }
   function renderEditorInto(body, wbNode){ renderEditor(body, wbNode); }
