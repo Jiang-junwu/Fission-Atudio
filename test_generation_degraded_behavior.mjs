@@ -173,33 +173,14 @@ function test_server_has_interception() {
   console.log("=== test_server_has_interception ===");
   const serverSrc = readFileSync(join(BASE, "server.py"), "utf8");
 
+  // capabilities 端点契约必须存在
   assert(serverSrc.includes("UPSTREAM_GENERATION_DISABLED"), "server should have env var");
   assert(serverSrc.includes("_generation_capabilities"), "server should have capabilities function");
-  assert(serverSrc.includes("_check_generation_disabled"), "server should have check function");
   assert(serverSrc.includes('"/api/capabilities"'), "server should have capabilities endpoint");
 
-  // Count interception points
-  const count = (serverSrc.match(/_check_generation_disabled\(\)/g) || []).length;
-  assert(count >= 8, `server should have at least 8 interception calls, found ${count}`);
-
-  // Verify all endpoints are intercepted
-  const endpoints = [
-    "analyze_video",
-    "create_fission_plan",
-    "ai_fill_state",
-    "render_fission_plan",
-    "generate_powder_reference",
-    "canvas_execute_shot",
-    "canvas_library_revise",
-    "canvas_batch_export",
-  ];
-  for (const ep of endpoints) {
-    // Find the function and check if _check_generation_disabled appears within 500 chars
-    const idx = serverSrc.indexOf(`async def ${ep}`);
-    assert(idx >= 0, `server should have function ${ep}`);
-    const fnBody = serverSrc.slice(idx, idx + 1500);
-    assert(fnBody.includes("_check_generation_disabled"), `${ep} should have interception`);
-  }
+  // 旧的全局禁用函数 _check_generation_disabled 已删除（run-time 零调用）
+  assert(!serverSrc.includes("_check_generation_disabled"),
+         "_check_generation_disabled should be removed (replaced by capabilities endpoint)");
 }
 
 // ============================================================

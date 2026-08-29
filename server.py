@@ -39,7 +39,6 @@ OUTPUT_DIR = _data_root / "output"
 VIDEO_DIR = TEMP_DIR / "videos"
 IMAGE_DIR = TEMP_DIR / "images"
 FISSION_PLAN_DIR = TEMP_DIR / "fission_plans"
-FISSION_JOB_DIR = TEMP_DIR / "fission_jobs"
 CANVAS_PROJECT_DIR = TEMP_DIR / "canvas_projects"
 CANVAS_ASSET_DIR = OUTPUT_DIR / "canvas_assets"
 CANVAS_TEMPLATE_DIR = TEMP_DIR / "canvas_templates"
@@ -69,11 +68,9 @@ CANVAS_WORKBENCH_DIR = TEMP_DIR / "canvas_workbench"
 CANVAS_WORKBENCH_JOB_DIR = TEMP_DIR / "canvas_workbench_jobs"
 WORKFLOW_DIR = TEMP_DIR / "workflows"
 WORKFLOW_RUN_DIR = TEMP_DIR / "workflow_runs"
-for d in [TEMP_DIR, OUTPUT_DIR, VIDEO_DIR, IMAGE_DIR, FISSION_PLAN_DIR, FISSION_JOB_DIR, CANVAS_PROJECT_DIR, CANVAS_ASSET_DIR, CANVAS_TEMPLATE_DIR, CANVAS_LIBRARY_DIR, CANVAS_SHOT_JOB_DIR, CANVAS_WORKBENCH_DIR, CANVAS_WORKBENCH_JOB_DIR, WORKFLOW_DIR, WORKFLOW_RUN_DIR]:
+for d in [TEMP_DIR, OUTPUT_DIR, VIDEO_DIR, IMAGE_DIR, FISSION_PLAN_DIR, CANVAS_ASSET_DIR, CANVAS_TEMPLATE_DIR, CANVAS_LIBRARY_DIR, CANVAS_SHOT_JOB_DIR, CANVAS_WORKBENCH_DIR, CANVAS_WORKBENCH_JOB_DIR, WORKFLOW_DIR, WORKFLOW_RUN_DIR]:
     d.mkdir(parents=True, exist_ok=True)
 
-RENDER_TASKS = {}
-RENDER_JOB_LOCK = threading.RLock()
 SHOT_JOBS = {}
 SHOT_JOB_LOCK = threading.RLock()
 WORKFLOW_LOCK = threading.RLock()
@@ -156,10 +153,6 @@ def _generation_capabilities():
     }
     return {"status": "ok", "capabilities": caps}
 
-
-def _check_generation_disabled():
-    """已废弃：不再全局禁用，保留空函数避免调用方报错。"""
-    return None
 
 
 # 独立后台事件循环：逐镜 shot job 在此循环上执行，与请求事件循环解耦。
@@ -558,47 +551,9 @@ def _load_fission_plan(plan_id):
     return json.loads(plan_path.read_text(encoding="utf-8"))
 
 
-def _fission_job_path(job_id):
-    try:
-        normalized = uuid.UUID(str(job_id)).hex
-    except (ValueError, AttributeError, TypeError) as error:
-        raise ValueError("裂变任务 ID 无效") from error
-    return FISSION_JOB_DIR / f"{normalized}.json"
 
 
-def _write_render_job(job):
-    job_path = _fission_job_path(job["job_id"])
-    temp_path = job_path.with_suffix(".json.tmp")
-    temp_path.write_text(
-        json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    temp_path.replace(job_path)
-    return job_path
 
-
-def _save_render_job(job):
-    with RENDER_JOB_LOCK:
-        return _write_render_job(job)
-
-
-def _load_render_job(job_id):
-    job_path = _fission_job_path(job_id)
-    with RENDER_JOB_LOCK:
-        if not job_path.is_file():
-            raise FileNotFoundError("裂变任务不存在或已过期")
-        return json.loads(job_path.read_text(encoding="utf-8"))
-
-
-def _mutate_render_job(job_id, changes):
-    with RENDER_JOB_LOCK:
-        job_path = _fission_job_path(job_id)
-        if not job_path.is_file():
-            raise FileNotFoundError("裂变任务不存在或已过期")
-        job = json.loads(job_path.read_text(encoding="utf-8"))
-        job.update(changes)
-        job["updated_at"] = int(time.time())
-        _write_render_job(job)
-        return job
 
 
 def _redact_secrets(text, secrets):
@@ -621,19 +576,6 @@ def _redact_recursive(obj, secrets):
         return {key: _redact_recursive(value, secrets) for key, value in obj.items()}
     return obj
 
-
-def _public_render_job(job):
-    result = json.loads(json.dumps(job, ensure_ascii=False))
-    # 收集需要脱敏的密钥（只有非空的才脱敏）
-    secrets = [
-        _env_safe("PICOSPARK_API_KEY"),
-    ]
-    secrets = [s for s in secrets if s]  # 过滤空字符串
-    for item in result.get("results", []):
-        item.pop("video_path", None)
-        # 递归脱敏 warnings
-        item["warnings"] = _redact_recursive(item.get("warnings", []), secrets)
-    return result
 
 
 def _env_safe(name):
