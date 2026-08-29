@@ -37,3 +37,14 @@ _archive/
 # Large binaries
 electron/resources/ffmpeg/*.exe
 electron/resources/ffmpeg/
+
+# --- Phase 1 cleanup: drop obsolete artifacts ---
+# Electron build/publish logs (transient)
+electron/build_log*.txt
+electron/publish_log*.txt
+# Local probe/debug files at project root
+direct_*.json
+probe_*.json.tmp
+git_add_result.txt
+# Temporary test write artifacts
+**/test_write.tmp

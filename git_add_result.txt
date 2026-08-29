@@ -1,9 +1,0 @@
-rc:128
-stderr:error: unable to normalize alternate object path: D:\AI\Claude\Ӧ��\����ѧϰ\�½��ļ���\�����ƽ̨\.git\objects
-warning: unable to unlink 'D:\AI\Claude\应用\爆款学习\新建文件夹\爆款复刻平台\git_rb_commit\objects/f3/tmp_obj_hNY312': Invalid argument
-error: unable to write file D:\AI\Claude\应用\爆款学习\新建文件夹\爆款复刻平台\git_rb_commit\objects/f3/4239ba1274aae0dea191f8ab8b5c246a03bbfc: Permission denied
-error: modules/rebuild.py: failed to insert into database
-error: unable to index file 'modules/rebuild.py'
-fatal: updating files failed
-warning: unable to unlink 'D:\AI\Claude\应用\爆款学习\新建文件夹\爆款复刻平台\git_rb_commit\index.lock': Invalid argument
-
